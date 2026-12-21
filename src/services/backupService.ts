@@ -16,7 +16,7 @@ export async function exportPrismBackup(
 
   const backup: PrismBackupPayload = {
     app: 'PrismTV',
-    version: '1.0.0',
+    version: '2.0.0',
     exportedAt: new Date().toISOString(),
     profiles: payload.profiles.map(({ username, password, macAddress, ...rest }) => rest),
     credentials,
