@@ -149,8 +149,8 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
     }
 
     let vlcPlayer = VLCMediaPlayer(options: options)
-    vlcPlayer?.delegate = self
-    vlcPlayer?.drawable = drawableView
+    vlcPlayer.delegate = self
+    vlcPlayer.drawable = drawableView
 
     let media = VLCMedia(url: mediaURL)
     media.addOption(":http-user-agent=\(currentUserAgent)")
@@ -158,12 +158,12 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
       media.addOption(":deinterlace=1")
       media.addOption(":deinterlace-mode=yadif2x")
     }
-    vlcPlayer?.media = media
-    vlcPlayer?.audio?.isMuted = isMutedState
+    vlcPlayer.media = media
+    vlcPlayer.audio?.isMuted = isMutedState
 
     player = vlcPlayer
     if !isPausedState {
-      vlcPlayer?.play()
+      vlcPlayer.play()
     }
   }
 
