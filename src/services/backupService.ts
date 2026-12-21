@@ -4,7 +4,11 @@ import * as DocumentPicker from 'expo-document-picker';
 import { PrismBackupPayload, Profile } from '@/types/iptv';
 import { getProfileCredentials, upsertProfile } from '@/db/database';
 
-export async function exportPrismBackup(payload: Omit<PrismBackupPayload, 'app' | 'version' | 'exportedAt' | 'credentials'> & { profiles: Profile[] }): Promise<void> {
+export async function exportPrismBackup(
+  payload: Omit<PrismBackupPayload, 'app' | 'version' | 'exportedAt' | 'credentials' | 'profiles'> & {
+    profiles: Profile[];
+  }
+): Promise<void> {
   const credentials: PrismBackupPayload['credentials'] = {};
   for (const p of payload.profiles) {
     credentials[p.id] = await getProfileCredentials(p.id);
