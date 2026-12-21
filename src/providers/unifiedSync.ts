@@ -1,28 +1,66 @@
-import { Profile } from '@/types/iptv';
-import { saveCatalogBatch, upsertProfile } from '@/db/database';
-import { syncXtreamProvider } from './xtreamAdapter';
+import { Category, LiveStreamFormat, Profile, XtreamAccountInfo } from '@/types/iptv';
+import { saveCatalogBatch, setPref, upsertProfile } from '@/db/database';
+import { syncXtreamProvider, verifyXtreamAccount } from './xtreamAdapter';
 import { syncM3uProvider } from './m3uAdapter';
 import { syncStalkerProvider } from './stalkerAdapter';
 
-export async function syncUnifiedProvider(profile: Profile) {
-  let result;
+export interface UnifiedSyncSummary {
+  accountInfo: XtreamAccountInfo | null;
+  categories: Category[];
+  liveCount: number;
+  movieCount: number;
+  seriesCount: number;
+}
+
+export async function syncUnifiedProvider(
+  profile: Profile,
+  liveFormat: LiveStreamFormat = 'ts',
+  onProgress?: (label: string, progress: number) => void
+): Promise<UnifiedSyncSummary> {
+  let accountInfo: XtreamAccountInfo | null = null;
+  let categories: Category[] = [];
+  let streams: any[] = [];
+  let liveCount = 0;
+  let movieCount = 0;
+  let seriesCount = 0;
+
   if (profile.type === 'xtream') {
-    result = await syncXtreamProvider(profile);
+    onProgress?.('Hesap doğrulanıyor...', 0.12);
+    accountInfo = await verifyXtreamAccount(profile);
+    onProgress?.('Canlı TV, Film ve Dizi listesi indiriliyor...', 0.38);
+    const res = await syncXtreamProvider(profile, liveFormat);
+    categories = res.categories;
+    streams = res.streams;
+    liveCount = res.liveCount;
+    movieCount = res.movieCount;
+    seriesCount = res.seriesCount;
   } else if (profile.type === 'm3u') {
-    result = await syncM3uProvider(profile);
+    onProgress?.('M3U çalma listesi indiriliyor...', 0.35);
+    const res = await syncM3uProvider(profile);
+    categories = res.categories;
+    streams = res.streams;
+    liveCount = streams.filter((s) => s.kind === 'live').length;
+    movieCount = streams.filter((s) => s.kind === 'movie').length;
+    seriesCount = streams.filter((s) => s.kind === 'series').length;
   } else {
-    result = await syncStalkerProvider(profile);
+    onProgress?.('Stalker portal el sıkışması (MAC)...', 0.25);
+    const res = await syncStalkerProvider(profile);
+    categories = res.categories;
+    streams = res.streams;
+    liveCount = streams.length;
   }
 
-  const liveCount = result.streams.filter((s) => s.kind === 'live').length;
-  const vodCount = result.streams.filter((s) => s.kind !== 'live').length;
+  onProgress?.(`${streams.length.toLocaleString('tr-TR')} içerik SQLite'a indeksleniyor...`, 0.72);
+  await saveCatalogBatch(profile.id, categories, streams);
 
-  await saveCatalogBatch(profile.id, result.categories, result.streams);
-  await upsertProfile({
+  const updatedProfile: Profile = {
     ...profile,
     lastSyncedAt: new Date().toISOString(),
-    statsLabel: `${liveCount.toLocaleString('tr-TR')} Kanal · ${vodCount.toLocaleString('tr-TR')} VOD`,
-  });
+    statsLabel: `${liveCount.toLocaleString('tr-TR')} Kanal · ${(movieCount + seriesCount).toLocaleString('tr-TR')} VOD`,
+  };
+  await upsertProfile(updatedProfile);
+  await setPref('activeProfileId', profile.id);
 
-  return result;
+  onProgress?.('Hazır!', 1.0);
+  return { accountInfo, categories, liveCount, movieCount, seriesCount };
 }

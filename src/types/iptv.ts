@@ -2,6 +2,16 @@ export type ProviderType = 'xtream' | 'm3u' | 'stalker';
 export type ContentKind = 'live' | 'movie' | 'series';
 export type PlaybackEngine = 'AVPlayer' | 'VLCKit';
 export type SmoothMotionMode = 'off' | 'cinema120' | 'smooth60';
+export type LiveStreamFormat = 'ts' | 'm3u8';
+
+export interface XtreamAccountInfo {
+  username: string;
+  status: string;
+  expDateLabel: string;
+  activeCons: number;
+  maxConnections: number;
+  isTrial: boolean;
+}
 
 export interface Profile {
   id: string;
@@ -27,6 +37,7 @@ export interface Category {
   isHidden: boolean;
   isLocked: boolean;
   sortOrder: number;
+  itemCount?: number;
 }
 
 export interface StreamItem {
@@ -47,7 +58,6 @@ export interface StreamItem {
   year?: string;
   plot?: string;
   genre?: string;
-  accentColor?: string;
   durationLabel?: string;
   snapshotUri?: string;
   engineHint?: PlaybackEngine;
@@ -68,6 +78,23 @@ export interface SeriesEpisode {
   stillUrl?: string;
 }
 
+export interface VodDetailInfo {
+  plot?: string;
+  rating?: string;
+  year?: string;
+  genre?: string;
+  durationLabel?: string;
+  backdropUrl?: string;
+  videoCodec?: string;
+  audioCodec?: string;
+}
+
+export interface ShortEpgInfo {
+  nowTitle?: string;
+  nextTitle?: string;
+  progress: number;
+}
+
 export interface WatchProgress {
   streamId: string;
   positionSec: number;
@@ -84,7 +111,7 @@ export interface DownloadItem {
   remoteUrl: string;
   localUri: string;
   backdropUrl?: string;
-  progress: number; // 0..1
+  progress: number;
   sizeLabel: string;
   status: 'downloading' | 'paused' | 'done' | 'error';
   resumableData?: string;
@@ -101,7 +128,7 @@ export interface OpenSubtitleResult {
 
 export interface PrismBackupPayload {
   app: 'PrismTV';
-  version: '1.0.0';
+  version: '2.0.0';
   exportedAt: string;
   profiles: Array<Omit<Profile, 'password' | 'username' | 'macAddress'>>;
   credentials: Record<string, { username?: string; password?: string; macAddress?: string }>;

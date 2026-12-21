@@ -28,12 +28,19 @@ export default function DownloadsTabScreen() {
 
         <View style={styles.storageCard}>
           <View style={styles.storageTop}>
-            <Text style={styles.storageLabel}>iPhone 16 Pro Depolama</Text>
-            <Text style={styles.storageMeta}>6.4 GB PrismTV · 214 GB Boş</Text>
+            <Text style={styles.storageLabel}>Çevrimdışı Depolama</Text>
+            <Text style={styles.storageMeta}>{downloads.length} dosya</Text>
           </View>
           <View style={styles.storageTrack}>
-            <View style={[styles.storageSeg, { width: '28%', backgroundColor: 'rgba(255,255,255,0.3)' }]} />
-            <View style={[styles.storageSeg, { width: '9%', backgroundColor: '#FFFFFF' }]} />
+            <View
+              style={[
+                styles.storageSeg,
+                {
+                  width: `${Math.min(100, downloads.length * 10)}%`,
+                  backgroundColor: '#FFFFFF',
+                },
+              ]}
+            />
           </View>
         </View>
 

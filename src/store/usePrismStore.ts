@@ -1,27 +1,37 @@
 import { create } from 'zustand';
 import {
-  Category,
   DownloadItem,
+  LiveStreamFormat,
   PlaybackEngine,
   Profile,
+  SeriesEpisode,
   SmoothMotionMode,
   StreamItem,
-  WatchProgress,
 } from '@/types/iptv';
-import { DEMO_CATEGORIES, DEMO_PROFILES, DEMO_STREAMS } from '@/data/demoCatalog';
+import {
+  getPref,
+  listDownloads,
+  listFavoriteIds,
+  listProfiles,
+  setPref,
+  toggleFavoriteDb,
+} from '@/db/database';
 import { selectInitialEngine } from '@/services/streamRouter';
 
 interface PrismStore {
+  isHydrated: boolean;
   profiles: Profile[];
-  categories: Category[];
-  streams: StreamItem[];
+  activeProfileId: string | null;
   downloads: DownloadItem[];
   favorites: string[];
-  watchProgress: Record<string, WatchProgress>;
   unlockedCategoryIds: Record<string, boolean>;
+  catalogVersion: number;
 
   // Playback state
   nowPlaying: StreamItem | null;
+  activePlaylist: StreamItem[];
+  activeEpisodeQueue: SeriesEpisode[];
+  resumeSeekSec: number;
   activeEngine: PlaybackEngine;
   isPlaying: boolean;
   externalSubtitleUri: string | null;
@@ -32,133 +42,171 @@ interface PrismStore {
   // Motion / 60 FPS & Network Preferences
   yadif2xEnabled: boolean;
   smoothMotionMode: SmoothMotionMode;
+  liveFormat: LiveStreamFormat;
   userAgent: string;
   openSubtitlesApiKey: string;
 
   // Actions
-  setNowPlaying: (item: StreamItem | null) => void;
+  hydrate: () => Promise<void>;
+  refreshProfiles: () => Promise<void>;
+  setActiveProfileId: (id: string | null) => Promise<void>;
+  bumpCatalogVersion: () => void;
+  setNowPlaying: (
+    item: StreamItem | null,
+    opts?: { seekSec?: number; playlist?: StreamItem[]; episodeQueue?: SeriesEpisode[] }
+  ) => void;
   setActiveEngine: (engine: PlaybackEngine) => void;
   setIsPlaying: (playing: boolean) => void;
   setExternalSubtitle: (uri: string | null) => void;
   setSubtitleDelayMs: (ms: number) => void;
   toggleYadif2x: () => void;
   setSmoothMotionMode: (mode: SmoothMotionMode) => void;
+  setLiveFormat: (fmt: LiveStreamFormat) => void;
   setUserAgent: (ua: string) => void;
   setOpenSubtitlesApiKey: (key: string) => void;
-  toggleCategoryHidden: (catId: string) => void;
-  toggleCategoryLocked: (catId: string) => void;
   unlockCategory: (catId: string) => void;
-  addProfile: (p: Profile) => void;
-  toggleProfileActive: (id: string) => void;
-  setCatalog: (categories: Category[], streams: StreamItem[]) => void;
-  updateStreamSnapshot: (streamId: string, snapshotUri: string) => void;
+  toggleFavorite: (streamId: string) => Promise<void>;
   upsertDownloadState: (item: DownloadItem) => void;
   updateDownloadProgress: (id: string, progress: number, status: DownloadItem['status']) => void;
   removeDownloadState: (id: string) => void;
+  setMultiviewIds: (ids: string[]) => void;
   setMultiviewAudioIdx: (idx: number) => void;
-  toggleFavorite: (streamId: string) => void;
 }
 
-export const usePrismStore = create<PrismStore>((set) => ({
-  profiles: DEMO_PROFILES,
-  categories: DEMO_CATEGORIES,
-  streams: DEMO_STREAMS,
-  downloads: [
-    {
-      id: 'dl-demo-1',
-      streamId: 'mv-dune',
-      title: 'Çölün Yankısı: Bölüm İki',
-      subtitle: '4K Dolby Vision · MKV · 6.4 GB',
-      remoteUrl: DEMO_STREAMS[6].streamUrl,
-      localUri: DEMO_STREAMS[6].streamUrl,
-      backdropUrl: DEMO_STREAMS[6].backdropUrl,
-      progress: 1,
-      sizeLabel: '6.4 GB',
-      status: 'done',
-    },
-  ],
-  favorites: ['ch-trt1', 'mv-dune'],
-  watchProgress: {
-    'mv-dune': {
-      streamId: 'mv-dune',
-      positionSec: 4120,
-      durationSec: 9960,
-      updatedAt: new Date().toISOString(),
-      completed: false,
-    },
-  },
+export const usePrismStore = create<PrismStore>((set, get) => ({
+  isHydrated: false,
+  profiles: [],
+  activeProfileId: null,
+  downloads: [],
+  favorites: [],
   unlockedCategoryIds: {},
+  catalogVersion: 0,
 
-  nowPlaying: DEMO_STREAMS[0],
-  activeEngine: 'AVPlayer',
+  nowPlaying: null,
+  activePlaylist: [],
+  activeEpisodeQueue: [],
+  resumeSeekSec: 0,
+  activeEngine: 'VLCKit',
   isPlaying: false,
   externalSubtitleUri: null,
   subtitleDelayMs: 0,
-  multiviewIds: ['ch-trt1', 'ch-bein1', 'ch-ssport', 'ch-bbcearth'],
+  multiviewIds: [],
   multiviewAudioIdx: 0,
 
   yadif2xEnabled: true,
   smoothMotionMode: 'smooth60',
+  liveFormat: 'ts',
   userAgent: 'VLC/3.0.20 LibVLC',
   openSubtitlesApiKey: '',
 
-  setNowPlaying: (item) =>
-    set({
+  hydrate: async () => {
+    try {
+      const [profiles, favs, dls, savedActiveId, yadif, motion, fmt, ua, osKey] =
+        await Promise.all([
+          listProfiles(),
+          listFavoriteIds(),
+          listDownloads(),
+          getPref('activeProfileId', ''),
+          getPref('yadif2xEnabled', '1'),
+          getPref('smoothMotionMode', 'smooth60'),
+          getPref('liveFormat', 'ts'),
+          getPref('userAgent', 'VLC/3.0.20 LibVLC'),
+          getPref('openSubtitlesApiKey', ''),
+        ]);
+
+      const resolvedActive =
+        savedActiveId && profiles.some((p) => p.id === savedActiveId)
+          ? savedActiveId
+          : profiles[0]?.id ?? null;
+
+      set({
+        profiles,
+        activeProfileId: resolvedActive,
+        favorites: favs,
+        downloads: dls,
+        yadif2xEnabled: yadif === '1',
+        smoothMotionMode: (motion as SmoothMotionMode) || 'smooth60',
+        liveFormat: (fmt as LiveStreamFormat) || 'ts',
+        userAgent: ua || 'VLC/3.0.20 LibVLC',
+        openSubtitlesApiKey: osKey || '',
+        isHydrated: true,
+      });
+    } catch {
+      set({ isHydrated: true });
+    }
+  },
+
+  refreshProfiles: async () => {
+    const profiles = await listProfiles();
+    const current = get().activeProfileId;
+    const nextActive =
+      current && profiles.some((p) => p.id === current) ? current : profiles[0]?.id ?? null;
+    set({ profiles, activeProfileId: nextActive, catalogVersion: get().catalogVersion + 1 });
+  },
+
+  setActiveProfileId: async (id) => {
+    set({ activeProfileId: id, catalogVersion: get().catalogVersion + 1, unlockedCategoryIds: {} });
+    await setPref('activeProfileId', id ?? '');
+  },
+
+  bumpCatalogVersion: () => set((s) => ({ catalogVersion: s.catalogVersion + 1 })),
+
+  setNowPlaying: (item, opts) =>
+    set((s) => ({
       nowPlaying: item,
-      activeEngine: item ? selectInitialEngine(item) : 'AVPlayer',
+      activePlaylist: opts?.playlist ?? s.activePlaylist,
+      activeEpisodeQueue: opts?.episodeQueue ?? s.activeEpisodeQueue,
+      resumeSeekSec: opts?.seekSec ?? 0,
+      activeEngine: item ? selectInitialEngine(item) : 'VLCKit',
       isPlaying: Boolean(item),
       externalSubtitleUri: null,
       subtitleDelayMs: 0,
-    }),
+    })),
 
   setActiveEngine: (engine) => set({ activeEngine: engine }),
   setIsPlaying: (playing) => set({ isPlaying: playing }),
   setExternalSubtitle: (uri) => set({ externalSubtitleUri: uri }),
   setSubtitleDelayMs: (ms) => set({ subtitleDelayMs: ms }),
-  toggleYadif2x: () => set((s) => ({ yadif2xEnabled: !s.yadif2xEnabled })),
-  setSmoothMotionMode: (mode) => set({ smoothMotionMode: mode }),
-  setUserAgent: (ua) => set({ userAgent: ua }),
-  setOpenSubtitlesApiKey: (key) => set({ openSubtitlesApiKey: key }),
 
-  toggleCategoryHidden: (catId) =>
-    set((s) => ({
-      categories: s.categories.map((c) =>
-        c.id === catId ? { ...c, isHidden: !c.isHidden } : c
-      ),
-    })),
+  toggleYadif2x: () => {
+    const next = !get().yadif2xEnabled;
+    set({ yadif2xEnabled: next });
+    setPref('yadif2xEnabled', next ? '1' : '0').catch(() => {});
+  },
 
-  toggleCategoryLocked: (catId) =>
-    set((s) => {
-      const nextUnlocked = { ...s.unlockedCategoryIds };
-      delete nextUnlocked[catId];
-      return {
-        categories: s.categories.map((c) =>
-          c.id === catId ? { ...c, isLocked: !c.isLocked } : c
-        ),
-        unlockedCategoryIds: nextUnlocked,
-      };
-    }),
+  setSmoothMotionMode: (mode) => {
+    set({ smoothMotionMode: mode });
+    setPref('smoothMotionMode', mode).catch(() => {});
+  },
+
+  setLiveFormat: (fmt) => {
+    set({ liveFormat: fmt });
+    setPref('liveFormat', fmt).catch(() => {});
+  },
+
+  setUserAgent: (ua) => {
+    set({ userAgent: ua });
+    setPref('userAgent', ua).catch(() => {});
+  },
+
+  setOpenSubtitlesApiKey: (key) => {
+    set({ openSubtitlesApiKey: key });
+    setPref('openSubtitlesApiKey', key).catch(() => {});
+  },
 
   unlockCategory: (catId) =>
     set((s) => ({
       unlockedCategoryIds: { ...s.unlockedCategoryIds, [catId]: true },
     })),
 
-  addProfile: (p) => set((s) => ({ profiles: [...s.profiles, p] })),
-
-  toggleProfileActive: (id) =>
+  toggleFavorite: async (streamId) => {
+    const added = await toggleFavoriteDb(streamId);
     set((s) => ({
-      profiles: s.profiles.map((p) => (p.id === id ? { ...p, active: !p.active } : p)),
-    })),
-
-  setCatalog: (categories, streams) => set({ categories, streams }),
-
-  updateStreamSnapshot: (streamId, snapshotUri) =>
-    set((s) => ({
-      streams: s.streams.map((st) =>
-        st.id === streamId ? { ...st, snapshotUri } : st
-      ),
-    })),
+      favorites: added
+        ? [streamId, ...s.favorites.filter((id) => id !== streamId)]
+        : s.favorites.filter((id) => id !== streamId),
+    }));
+  },
 
   upsertDownloadState: (item) =>
     set((s) => {
@@ -172,9 +220,7 @@ export const usePrismStore = create<PrismStore>((set) => ({
 
   updateDownloadProgress: (id, progress, status) =>
     set((s) => ({
-      downloads: s.downloads.map((d) =>
-        d.id === id ? { ...d, progress, status } : d
-      ),
+      downloads: s.downloads.map((d) => (d.id === id ? { ...d, progress, status } : d)),
     })),
 
   removeDownloadState: (id) =>
@@ -182,12 +228,6 @@ export const usePrismStore = create<PrismStore>((set) => ({
       downloads: s.downloads.filter((d) => d.id !== id),
     })),
 
+  setMultiviewIds: (ids) => set({ multiviewIds: ids }),
   setMultiviewAudioIdx: (idx) => set({ multiviewAudioIdx: idx }),
-
-  toggleFavorite: (streamId) =>
-    set((s) => ({
-      favorites: s.favorites.includes(streamId)
-        ? s.favorites.filter((id) => id !== streamId)
-        : [...s.favorites, streamId],
-    })),
 }));

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
@@ -12,7 +13,13 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { usePrismStore } from '@/store/usePrismStore';
-import { ProviderType, SmoothMotionMode } from '@/types/iptv';
+import { Category, SmoothMotionMode } from '@/types/iptv';
+import {
+  deleteProfileAndData,
+  getAllCategoriesForProfile,
+  listWatchProgress,
+  updateCategoryFlags,
+} from '@/db/database';
 import { syncUnifiedProvider } from '@/providers/unifiedSync';
 import { exportPrismBackup, importPrismBackup } from '@/services/backupService';
 
@@ -33,74 +40,100 @@ export default function SettingsScreen() {
   const router = useRouter();
   const {
     profiles,
-    categories,
+    activeProfileId,
     favorites,
-    watchProgress,
     yadif2xEnabled,
     smoothMotionMode,
+    liveFormat,
     userAgent,
     openSubtitlesApiKey,
     toggleYadif2x,
     setSmoothMotionMode,
+    setLiveFormat,
     setUserAgent,
     setOpenSubtitlesApiKey,
-    toggleCategoryHidden,
-    toggleCategoryLocked,
-    addProfile,
-    setCatalog,
+    refreshProfiles,
+    setActiveProfileId,
+    bumpCatalogVersion,
   } = usePrismStore();
 
-  const [showAdd, setShowAdd] = useState(false);
-  const [ptype, setPtype] = useState<ProviderType>('xtream');
-  const [name, setName] = useState('');
-  const [serverUrl, setServerUrl] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [macAddress, setMacAddress] = useState('00:1A:79:00:00:01');
+  const [cats, setCats] = useState<Category[]>([]);
   const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
 
-  const handleAddAndSync = async () => {
-    if (!serverUrl.trim()) {
-      Alert.alert('Eksik Bilgi', 'Sunucu veya M3U adresi girin.');
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
+
+  useEffect(() => {
+    if (!activeProfileId) {
+      setCats([]);
       return;
     }
-    const profile = {
-      id: `p-${Date.now()}`,
-      name: name.trim() || `${ptype.toUpperCase()} Kaynak`,
-      type: ptype,
-      serverUrl: serverUrl.trim(),
-      userAgent,
-      active: true,
-      username: username.trim() || undefined,
-      password: password.trim() || undefined,
-      macAddress: macAddress.trim() || undefined,
-    };
-    addProfile(profile);
+    getAllCategoriesForProfile(activeProfileId).then(setCats).catch(() => {});
+  }, [activeProfileId]);
+
+  const handleResync = async () => {
+    if (!activeProfile) return;
     setSyncing(true);
     try {
-      const synced = await syncUnifiedProvider(profile);
-      setCatalog(synced.categories, synced.streams);
-      setShowAdd(false);
-      Alert.alert('Bağlandı', `${synced.streams.length} içerik SQLite FTS5 veritabanına aktarıldı.`);
+      const res = await syncUnifiedProvider({ ...activeProfile, userAgent }, liveFormat, (lbl) =>
+        setSyncMsg(lbl)
+      );
+      await refreshProfiles();
+      setCats(await getAllCategoriesForProfile(activeProfile.id));
+      bumpCatalogVersion();
+      Alert.alert(
+        'Güncellendi',
+        `${res.liveCount.toLocaleString('tr-TR')} Kanal · ${res.movieCount.toLocaleString('tr-TR')} Film · ${res.seriesCount.toLocaleString('tr-TR')} Dizi`
+      );
     } catch (e: any) {
-      Alert.alert('Senkronizasyon Uyarısı', e?.message || 'Sunucuya erişilemedi; profil kaydedildi.');
+      Alert.alert('Senkronizasyon Hatası', e?.message || 'Sunucuya bağlanılamadı.');
     } finally {
       setSyncing(false);
+      setSyncMsg('');
     }
+  };
+
+  const handleDeleteProfile = (id: string, name: string) => {
+    Alert.alert('Hesabı Sil', `${name} ve yerel listesi silinsin mi?`, [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Sil',
+        style: 'destructive',
+        onPress: async () => {
+          await deleteProfileAndData(id);
+          await refreshProfiles();
+        },
+      },
+    ]);
+  };
+
+  const handleToggleHidden = async (cat: Category) => {
+    const next = !cat.isHidden;
+    await updateCategoryFlags(cat.id, { isHidden: next });
+    setCats((prev) => prev.map((c) => (c.id === cat.id ? { ...c, isHidden: next } : c)));
+    bumpCatalogVersion();
+  };
+
+  const handleToggleLock = async (cat: Category) => {
+    const next = !cat.isLocked;
+    await updateCategoryFlags(cat.id, { isLocked: next });
+    setCats((prev) => prev.map((c) => (c.id === cat.id ? { ...c, isLocked: next } : c)));
+    bumpCatalogVersion();
   };
 
   const handleExport = async () => {
     try {
+      const wp = await listWatchProgress();
       await exportPrismBackup({
         profiles,
-        hiddenCategoryIds: categories.filter((c) => c.isHidden).map((c) => c.id),
-        lockedCategoryIds: categories.filter((c) => c.isLocked).map((c) => c.id),
+        hiddenCategoryIds: cats.filter((c) => c.isHidden).map((c) => c.id),
+        lockedCategoryIds: cats.filter((c) => c.isLocked).map((c) => c.id),
         favorites,
-        watchProgress: Object.values(watchProgress),
+        watchProgress: wp,
         preferences: { userAgent, yadif2xEnabled, smoothMotionMode, openSubtitlesApiKey },
       });
     } catch (e: any) {
-      Alert.alert('Yedekleme Hatası', e?.message || 'Dosya oluşturulamadı.');
+      Alert.alert('Yedekleme Hatası', e?.message || 'Dışa aktarılamadı.');
     }
   };
 
@@ -111,10 +144,11 @@ export default function SettingsScreen() {
         setUserAgent(restored.preferences.userAgent);
         setSmoothMotionMode(restored.preferences.smoothMotionMode);
         setOpenSubtitlesApiKey(restored.preferences.openSubtitlesApiKey);
-        Alert.alert('Geri Yüklendi', `${restored.profiles.length} profil başarıyla yüklendi.`);
+        await refreshProfiles();
+        Alert.alert('Geri Yüklendi', `${restored.profiles.length} hesap yüklendi.`);
       }
     } catch (e: any) {
-      Alert.alert('Geri Yükleme Hatası', e?.message || 'Geçersiz yedek dosyası.');
+      Alert.alert('Geri Yükleme Hatası', e?.message || 'Geçersiz dosya.');
     }
   };
 
@@ -128,21 +162,75 @@ export default function SettingsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 48 }}>
-        {/* 60 FPS & Smooth Motion */}
-        <Text style={styles.groupLabel}>60 FPS & HAREKET İŞLEME (iPHONE 16 PRO)</Text>
+        <Text style={styles.groupLabel}>IPTV HESAPLARI</Text>
         <View style={styles.card}>
+          {profiles.map((p) => (
+            <View key={p.id} style={styles.row}>
+              <Pressable style={{ flex: 1 }} onPress={() => setActiveProfileId(p.id)}>
+                <Text style={styles.rowTitle}>{p.name}</Text>
+                <Text style={styles.rowSub}>
+                  {p.type.toUpperCase()} · {p.statsLabel || p.serverUrl}
+                </Text>
+              </Pressable>
+              {p.id === activeProfileId ? (
+                <Ionicons name="checkmark-circle" size={20} color="#30D158" />
+              ) : null}
+              <Pressable onPress={() => handleDeleteProfile(p.id, p.name)} style={{ padding: 6 }}>
+                <Ionicons name="trash-outline" size={18} color="#FF453A" />
+              </Pressable>
+            </View>
+          ))}
+          <Pressable style={styles.row} onPress={handleResync} disabled={syncing || !activeProfile}>
+            {syncing ? (
+              <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                <ActivityIndicator color="#FFFFFF" size="small" />
+                <Text style={styles.rowTitle}>{syncMsg || 'Yenileniyor...'}</Text>
+              </View>
+            ) : (
+              <Text style={{ color: '#30D158', fontSize: 15, fontWeight: '700' }}>
+                Listeyi Şimdi Yenile
+              </Text>
+            )}
+          </Pressable>
+          <Pressable style={styles.row} onPress={() => router.push('/onboarding')}>
+            <Text style={{ color: '#0A84FF', fontSize: 15, fontWeight: '700' }}>
+              + Yeni IPTV Hesabı Ekle
+            </Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.groupLabel}>YAYIN FORMATI & 60 FPS</Text>
+        <View style={styles.card}>
+          <View style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}>
+            <Text style={styles.rowTitle}>Canlı Yayın Akış Formatı</Text>
+            <View style={styles.segRow}>
+              <Pressable
+                style={[styles.segBtn, liveFormat === 'ts' && styles.segBtnActive]}
+                onPress={() => setLiveFormat('ts')}
+              >
+                <Text style={[styles.segText, liveFormat === 'ts' && styles.segTextActive]}>
+                  MPEG-TS (VLCKit)
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[styles.segBtn, liveFormat === 'm3u8' && styles.segBtnActive]}
+                onPress={() => setLiveFormat('m3u8')}
+              >
+                <Text style={[styles.segText, liveFormat === 'm3u8' && styles.segTextActive]}>
+                  HLS .m3u8 (AVPlayer)
+                </Text>
+              </Pressable>
+            </View>
+          </View>
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
               <Text style={styles.rowTitle}>Yadif 2x (Spor 50/60 FPS)</Text>
-              <Text style={styles.rowSub}>Taramalı (25i/30i) canlı yayınları donanımsal 50/60 FPS yapar</Text>
+              <Text style={styles.rowSub}>Taramalı yayınları donanımsal 50/60 FPS yapar</Text>
             </View>
             <Switch value={yadif2xEnabled} onValueChange={toggleYadif2x} trackColor={{ true: '#30D158' }} />
           </View>
-          <View style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 10 }]}>
-            <View>
-              <Text style={styles.rowTitle}>Dizi & Film Akıcı Hareket</Text>
-              <Text style={styles.rowSub}>24/25 FPS VOD içeriklerde ProMotion 120Hz & Akıcı 60 FPS</Text>
-            </View>
+          <View style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}>
+            <Text style={styles.rowTitle}>Dizi & Film Akıcı Hareket</Text>
             <View style={styles.segRow}>
               {MOTION_OPTIONS.map((opt) => (
                 <Pressable
@@ -159,95 +247,33 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        {/* Universal IPTV Providers */}
-        <Text style={styles.groupLabel}>EVRENSEL KAYNAKLAR (XTREAM · M3U · STALKER)</Text>
+        <Text style={styles.groupLabel}>KATEGORİ GİZLEME & FACE ID ({cats.length})</Text>
         <View style={styles.card}>
-          {profiles.map((p) => (
-            <View key={p.id} style={styles.row}>
+          {cats.slice(0, 80).map((cat) => (
+            <View key={cat.id} style={styles.row}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.rowTitle}>{p.name}</Text>
+                <Text style={styles.rowTitle} numberOfLines={1}>{cat.name}</Text>
                 <Text style={styles.rowSub}>
-                  {p.type.toUpperCase()} · {p.statsLabel || p.serverUrl}
+                  {cat.kind.toUpperCase()} · {cat.itemCount || 0} içerik
                 </Text>
               </View>
-              <Text style={{ color: '#30D158', fontSize: 12, fontWeight: '700' }}>Aktif</Text>
+              <Pressable style={styles.lockBtn} onPress={() => handleToggleLock(cat)}>
+                <Ionicons
+                  name={cat.isLocked ? 'lock-closed' : 'lock-open-outline'}
+                  size={15}
+                  color={cat.isLocked ? '#FFD60A' : 'rgba(255,255,255,0.45)'}
+                />
+              </Pressable>
+              <Switch
+                value={!cat.isHidden}
+                onValueChange={() => handleToggleHidden(cat)}
+                trackColor={{ true: '#30D158' }}
+              />
             </View>
           ))}
-          <Pressable style={styles.row} onPress={() => setShowAdd(!showAdd)}>
-            <Text style={{ color: '#0A84FF', fontSize: 15, fontWeight: '700' }}>
-              + Yeni IPTV Kaynağı Ekle
-            </Text>
-          </Pressable>
         </View>
 
-        {showAdd ? (
-          <View style={[styles.card, { padding: 14, marginTop: 10, gap: 10 }]}>
-            <View style={styles.segRow}>
-              {(['xtream', 'm3u', 'stalker'] as ProviderType[]).map((t) => (
-                <Pressable
-                  key={t}
-                  style={[styles.segBtn, ptype === t && styles.segBtnActive]}
-                  onPress={() => setPtype(t)}
-                >
-                  <Text style={[styles.segText, ptype === t && styles.segTextActive]}>
-                    {t.toUpperCase()}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            <TextInput style={styles.input} placeholder="Profil Adı" placeholderTextColor="#777" value={name} onChangeText={setName} />
-            <TextInput style={styles.input} placeholder={ptype === 'm3u' ? 'https://liste.m3u8' : 'http://sunucu:8080'} placeholderTextColor="#777" value={serverUrl} onChangeText={setServerUrl} autoCapitalize="none" />
-            {ptype === 'xtream' ? (
-              <>
-                <TextInput style={styles.input} placeholder="Kullanıcı Adı" placeholderTextColor="#777" value={username} onChangeText={setUsername} autoCapitalize="none" />
-                <TextInput style={styles.input} placeholder="Şifre" placeholderTextColor="#777" value={password} onChangeText={setPassword} secureTextEntry />
-              </>
-            ) : ptype === 'stalker' ? (
-              <TextInput style={styles.input} placeholder="MAC (00:1A:79:...)" placeholderTextColor="#777" value={macAddress} onChangeText={setMacAddress} autoCapitalize="characters" />
-            ) : null}
-            <Pressable style={styles.saveBtn} onPress={handleAddAndSync} disabled={syncing}>
-              <Text style={styles.saveBtnText}>
-                {syncing ? 'Senkronize Ediliyor...' : 'Kaynağı Doğrula ve Ekle'}
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {/* Category Cleaner & Face ID */}
-        <Text style={styles.groupLabel}>KATEGORİ TEMİZLEYİCİ & FACE ID KİLİDİ</Text>
-        <View style={styles.card}>
-          {categories
-            .filter((c) => c.id !== 'all')
-            .map((cat) => (
-              <View key={cat.id} style={styles.row}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.rowTitle}>{cat.name}</Text>
-                  <Text style={styles.rowSub}>
-                    {cat.isHidden ? 'Gizlendi' : 'Görünür'}
-                    {cat.isLocked ? ' · Face ID Kilitli' : ''}
-                  </Text>
-                </View>
-                <Pressable
-                  style={styles.lockIconBtn}
-                  onPress={() => toggleCategoryLocked(cat.id)}
-                >
-                  <Ionicons
-                    name={cat.isLocked ? 'lock-closed' : 'lock-open-outline'}
-                    size={16}
-                    color={cat.isLocked ? '#FFD60A' : 'rgba(255,255,255,0.5)'}
-                  />
-                </Pressable>
-                <Switch
-                  value={!cat.isHidden}
-                  onValueChange={() => toggleCategoryHidden(cat.id)}
-                  trackColor={{ true: '#30D158' }}
-                />
-              </View>
-            ))}
-        </View>
-
-        {/* User-Agent & OpenSubtitles */}
-        <Text style={styles.groupLabel}>AĞ ENGEL AŞMA & ALTYAZI API</Text>
+        <Text style={styles.groupLabel}>USER-AGENT & OPENSUBTITLES</Text>
         <View style={styles.card}>
           <Pressable
             style={styles.row}
@@ -263,10 +289,10 @@ export default function SettingsScreen() {
             <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.45)" />
           </Pressable>
           <View style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 6 }]}>
-            <Text style={styles.rowTitle}>OpenSubtitles API Anahtarı (Opsiyonel)</Text>
+            <Text style={styles.rowTitle}>OpenSubtitles API Anahtarı</Text>
             <TextInput
               style={styles.input}
-              placeholder="Türkçe altyazı araması için API anahtarı"
+              placeholder="Türkçe .srt indirmek için API anahtarı"
               placeholderTextColor="#666"
               value={openSubtitlesApiKey}
               onChangeText={setOpenSubtitlesApiKey}
@@ -275,8 +301,7 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        {/* Sideloadly Backup */}
-        <Text style={styles.groupLabel}>SIDELOADLY VERİ GÜVENCESİ (iCLOUD DRIVE)</Text>
+        <Text style={styles.groupLabel}>SIDELOADLY YEDEKLEME (iCLOUD DRIVE)</Text>
         <View style={styles.card}>
           <Pressable style={styles.row} onPress={handleExport}>
             <Ionicons name="cloud-upload-outline" size={18} color="#FFFFFF" />
@@ -288,7 +313,7 @@ export default function SettingsScreen() {
           <Pressable style={styles.row} onPress={handleImport}>
             <Ionicons name="cloud-download-outline" size={18} color="#FFFFFF" />
             <Text style={[styles.rowTitle, { flex: 1, marginLeft: 10 }]}>
-              Yedekten Geri Yükle (.prismbackup)
+              Yedekten Geri Yükle
             </Text>
             <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.45)" />
           </Pressable>
@@ -299,64 +324,20 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#08090F', paddingTop: 18 },
+  root: { flex: 1, backgroundColor: '#05060B', paddingTop: 18 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, marginBottom: 10 },
   title: { color: '#FFFFFF', fontSize: 28, fontWeight: '800' },
   closeBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
   groupLabel: { color: 'rgba(255,255,255,0.48)', fontSize: 11.5, fontWeight: '700', marginTop: 18, marginBottom: 7, marginLeft: 4 },
-  card: {
-    borderRadius: 16,
-    backgroundColor: 'rgba(20,22,30,0.88)',
-    overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.14)',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255,255,255,0.08)',
-    gap: 10,
-  },
+  card: { borderRadius: 16, backgroundColor: '#111218', overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.12)' },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.08)', gap: 10 },
   rowTitle: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '600' },
-  rowSub: { color: 'rgba(255,255,255,0.56)', fontSize: 11.5, marginTop: 2 },
-  lockIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  rowSub: { color: 'rgba(255,255,255,0.52)', fontSize: 11.5, marginTop: 2 },
+  lockBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
   segRow: { flexDirection: 'row', gap: 6 },
-  segBtn: {
-    flex: 1,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  segBtn: { flex: 1, height: 34, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
   segBtnActive: { backgroundColor: '#FFFFFF' },
   segText: { color: 'rgba(255,255,255,0.75)', fontSize: 12, fontWeight: '700' },
   segTextActive: { color: '#000000' },
-  input: {
-    height: 42,
-    borderRadius: 11,
-    paddingHorizontal: 12,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    color: '#FFFFFF',
-    fontSize: 14,
-  },
-  saveBtn: {
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveBtnText: { color: '#000000', fontSize: 14.5, fontWeight: '800' },
+  input: { height: 42, borderRadius: 11, paddingHorizontal: 12, backgroundColor: 'rgba(255,255,255,0.08)', color: '#FFFFFF', fontSize: 14 },
 });

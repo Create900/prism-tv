@@ -1,16 +1,24 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import { SpatialSplitDock } from '@/components/SpatialSplitDock';
+import { usePrismStore } from '@/store/usePrismStore';
 
 export default function TabsLayout() {
+  const isHydrated = usePrismStore((s) => s.isHydrated);
+  const profilesCount = usePrismStore((s) => s.profiles.length);
+
+  if (isHydrated && profilesCount === 0) {
+    return <Redirect href="/onboarding" />;
+  }
+
   return (
     <View style={styles.root}>
       <Tabs
         screenOptions={{
           headerShown: false,
           tabBarStyle: { display: 'none' },
-          sceneStyle: { backgroundColor: '#08090F' },
+          sceneStyle: { backgroundColor: '#05060B' },
         }}
       >
         <Tabs.Screen name="index" />
@@ -24,8 +32,5 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: '#08090F',
-  },
+  root: { flex: 1, backgroundColor: '#05060B' },
 });

@@ -8,21 +8,19 @@ interface LiquidGlassSurfaceProps {
   children: React.ReactNode;
   variant?: 'regular' | 'clear';
   interactive?: boolean;
-  tintColor?: string;
 }
 
 /**
- * HIG-compliant adaptive Liquid Glass wrapper:
- * - Uses native iOS 26 GlassView (expo-glass-effect) when supported.
- * - Falls back to UIVisualEffectView BlurView on older iOS.
- * - Respects AccessibilityInfo.isReduceTransparencyEnabled().
+ * Clean Apple iOS 26 HIG Liquid Glass wrapper:
+ * - Zero artificial border/tint stacking over native GlassView.
+ * - Zero height:'100%' wrapper inside BlurView so auto-sized children never collapse.
+ * - Automatically falls back when Reduce Transparency is enabled.
  */
 export function LiquidGlassSurface({
   style,
   children,
   variant = 'regular',
   interactive = false,
-  tintColor = 'rgba(16, 18, 28, 0.44)',
 }: LiquidGlassSurfaceProps) {
   const [reduceTransparency, setReduceTransparency] = useState(false);
 
@@ -51,10 +49,9 @@ export function LiquidGlassSurface({
   if (glassAvailable) {
     return (
       <GlassView
-        key={interactive ? 'interactive' : 'static'}
-        style={[styles.rim, style]}
+        key={interactive ? 'i' : 's'}
+        style={[styles.clip, style]}
         glassEffectStyle={variant}
-        tintColor={tintColor}
         isInteractive={interactive}
       >
         {children}
@@ -65,35 +62,30 @@ export function LiquidGlassSurface({
   if (Platform.OS === 'ios') {
     return (
       <BlurView
-        intensity={48}
-        tint="systemThinMaterialDark"
-        style={[styles.blurFallback, styles.rim, style]}
+        intensity={50}
+        tint="systemChromeMaterialDark"
+        style={[styles.clip, styles.blurBorder, style]}
       >
-        <View style={styles.smokedOverlay}>{children}</View>
+        {children}
       </BlurView>
     );
   }
 
-  return <View style={[styles.opaqueFallback, styles.rim, style]}>{children}</View>;
+  return <View style={[styles.opaqueFallback, style]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({
-  rim: {
-    overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth + 0.35,
-    borderColor: 'rgba(255, 255, 255, 0.24)',
-    borderTopColor: 'rgba(255, 255, 255, 0.52)',
-  },
-  blurFallback: {
+  clip: {
     overflow: 'hidden',
   },
-  smokedOverlay: {
-    backgroundColor: 'rgba(14, 16, 26, 0.42)',
-    width: '100%',
-    height: '100%',
+  blurBorder: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
   },
   opaqueFallback: {
-    backgroundColor: 'rgba(22, 24, 34, 0.92)',
+    backgroundColor: 'rgba(22, 24, 34, 0.94)',
     overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
 });

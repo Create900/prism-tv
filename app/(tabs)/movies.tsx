@@ -1,208 +1,209 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { usePrismStore } from '@/store/usePrismStore';
+import { getCategoriesByKind, getContinueWatchingStreams, getStreamsPage } from '@/db/database';
+import { Category, StreamItem } from '@/types/iptv';
+
+const PAGE_SIZE = 90;
 
 export default function MoviesTabScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const streams = usePrismStore((s) => s.streams);
-  const setNowPlaying = usePrismStore((s) => s.setNowPlaying);
+  const { activeProfileId, catalogVersion, unlockedCategoryIds } = usePrismStore();
 
-  const movies = streams.filter((s) => s.kind === 'movie');
-  const hero = movies[0];
+  const [cats, setCats] = useState<Category[]>([]);
+  const [selectedCat, setSelectedCat] = useState('all');
+  const [movies, setMovies] = useState<StreamItem[]>([]);
+  const [resumeList, setResumeList] = useState<Array<StreamItem & { positionSec: number; durationSec: number }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+
+  useEffect(() => {
+    if (!activeProfileId) return;
+    getCategoriesByKind(activeProfileId, 'movie', false).then(setCats).catch(() => {});
+    getContinueWatchingStreams('movie', 12).then(setResumeList).catch(() => {});
+  }, [activeProfileId, catalogVersion]);
+
+  const loadPage = useCallback(
+    async (reset: boolean) => {
+      if (!activeProfileId) return;
+      const offset = reset ? 0 : movies.length;
+      if (reset) setLoading(true);
+      else setLoadingMore(true);
+      try {
+        const page = await getStreamsPage({
+          profileId: activeProfileId,
+          kind: 'movie',
+          categoryId: selectedCat,
+          unlockedIds: unlockedCategoryIds,
+          limit: PAGE_SIZE,
+          offset,
+        });
+        setHasMore(page.length === PAGE_SIZE);
+        setMovies((prev) => (reset ? page : [...prev, ...page]));
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [activeProfileId, selectedCat, unlockedCategoryIds, movies.length]
+  );
+
+  useEffect(() => {
+    loadPage(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProfileId, selectedCat, catalogVersion]);
 
   return (
-    <View style={styles.root}>
-      <SpatialBackdrop />
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingTop: insets.top + 8, paddingBottom: 170 + insets.bottom },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.header}>
-          <LiquidGlassSurface style={styles.brandPill}>
-            <View style={styles.brandInner}>
-              <LinearGradient
-                colors={['#FFFFFF', '#93C5FD', '#FB7185']}
-                style={styles.brandGem}
-              />
-              <Text style={styles.brandText}>Spatial Sinema</Text>
-            </View>
+    <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
+      <View style={styles.header}>
+        <Text style={styles.title}>Filmler</Text>
+        <Pressable onPress={() => router.push('/settings')}>
+          <LiquidGlassSurface style={styles.iconPill} interactive>
+            <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
           </LiquidGlassSurface>
-          <Pressable onPress={() => router.push('/settings')}>
-            <LiquidGlassSurface style={styles.circleBtn} interactive>
-              <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
-            </LiquidGlassSurface>
+        </Pressable>
+      </View>
+
+      <View style={{ height: 44 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRail}>
+          <Pressable
+            style={[styles.pill, selectedCat === 'all' && styles.pillActive]}
+            onPress={() => setSelectedCat('all')}
+          >
+            <Text style={[styles.pillText, selectedCat === 'all' && styles.pillTextActive]}>Tümü</Text>
           </Pressable>
-        </View>
-
-        {hero ? (
-          <View style={styles.heroWindow}>
-            <Image
-              source={{ uri: hero.backdropUrl || hero.logoUrl }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-            />
-            <LinearGradient
-              colors={['rgba(0,0,0,0.22)', 'transparent', 'rgba(0,0,0,0.62)']}
-              style={StyleSheet.absoluteFill}
-            />
-            <View style={styles.badgeRow}>
-              {(hero.specs || ['4K']).map((s) => (
-                <View key={s} style={styles.specBadge}>
-                  <Text style={styles.specBadgeText}>{s}</Text>
-                </View>
-              ))}
-              {hero.rating ? (
-                <View style={styles.specBadge}>
-                  <Text style={styles.specBadgeText}>IMDb {hero.rating}</Text>
-                </View>
-              ) : null}
-            </View>
-            <LiquidGlassSurface style={styles.heroFooter}>
-              <View style={styles.heroFooterRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.heroSub}>{hero.genre} · {hero.engineHint || 'VLCKit'}</Text>
-                  <Text style={styles.heroTitle} numberOfLines={1}>{hero.name}</Text>
-                </View>
-                <Pressable
-                  style={styles.playOrb}
-                  onPress={() => {
-                    setNowPlaying(hero);
-                    router.push('/player');
-                  }}
-                >
-                  <Ionicons name="play" size={19} color="#000000" style={{ marginLeft: 2 }} />
-                </Pressable>
-              </View>
-            </LiquidGlassSurface>
-          </View>
-        ) : null}
-
-        <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>Kürasyon Koleksiyonu</Text>
-          <Text style={styles.sectionMeta}>4K Dolby Vision · 60 FPS Modu</Text>
-        </View>
-
-        <View style={styles.bentoGrid}>
-          {movies.map((m) => (
+          {cats.map((c) => (
             <Pressable
-              key={m.id}
-              style={styles.bentoCard}
-              onPress={() => router.push({ pathname: '/detail', params: { id: m.id } })}
+              key={c.id}
+              style={[styles.pill, selectedCat === c.id && styles.pillActive]}
+              onPress={() => setSelectedCat(c.id)}
             >
-              <Image
-                source={{ uri: m.logoUrl || m.backdropUrl }}
-                style={StyleSheet.absoluteFill}
-                contentFit="cover"
-              />
-              {m.rating ? (
-                <View style={styles.ratingBadge}>
-                  <Ionicons name="star" size={10} color="#FFD60A" />
-                  <Text style={styles.ratingText}>{m.rating}</Text>
-                </View>
-              ) : null}
-              <LiquidGlassSurface style={styles.captionGlass}>
-                <View style={styles.captionInner}>
-                  <Text style={styles.captionTitle} numberOfLines={1}>{m.name}</Text>
-                  <Text style={styles.captionSub} numberOfLines={1}>
-                    {m.year || '2026'} · {m.engineHint || 'VLCKit'}
-                  </Text>
-                </View>
-              </LiquidGlassSurface>
+              <Text style={[styles.pillText, selectedCat === c.id && styles.pillTextActive]}>{c.name}</Text>
             </Pressable>
           ))}
+        </ScrollView>
+      </View>
+
+      {loading ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator color="#FFFFFF" />
         </View>
-      </ScrollView>
+      ) : (
+        <FlashList
+          data={movies}
+          numColumns={3}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 170 + insets.bottom }}
+          ListHeaderComponent={
+            resumeList.length > 0 ? (
+              <View style={{ marginBottom: 16 }}>
+                <Text style={styles.sectionTitle}>İzlemeye Devam Et</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 4, gap: 10 }}>
+                  {resumeList.map((r) => {
+                    const pct = r.durationSec > 0 ? Math.min(1, r.positionSec / r.durationSec) : 0;
+                    return (
+                      <Pressable
+                        key={r.id}
+                        style={styles.resumeCard}
+                        onPress={() => router.push({ pathname: '/detail', params: { id: r.id } })}
+                      >
+                        <Image source={{ uri: r.backdropUrl || r.logoUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                        <View style={styles.resumeScrim}>
+                          <Text style={styles.resumeTitle} numberOfLines={1}>{r.name}</Text>
+                          <View style={styles.resumeTrack}>
+                            <View style={[styles.resumeFill, { width: `${Math.round(pct * 100)}%` }]} />
+                          </View>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null
+          }
+          renderItem={({ item }) => (
+            <Pressable
+              style={styles.tile}
+              onPress={() => router.push({ pathname: '/detail', params: { id: item.id } })}
+            >
+              <View style={styles.poster}>
+                {item.logoUrl ? (
+                  <Image source={{ uri: item.logoUrl }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+                ) : (
+                  <View style={styles.posterFallback}>
+                    <Ionicons name="film-outline" size={24} color="rgba(255,255,255,0.3)" />
+                  </View>
+                )}
+                {item.rating ? (
+                  <View style={styles.rating}>
+                    <Ionicons name="star" size={9} color="#FFD60A" />
+                    <Text style={styles.ratingText}>{item.rating}</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text style={styles.tileTitle} numberOfLines={1}>{item.name}</Text>
+            </Pressable>
+          )}
+          onEndReached={() => {
+            if (hasMore && !loadingMore) loadPage(false);
+          }}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMore ? <ActivityIndicator color="#FFFFFF" style={{ padding: 16 }} /> : null
+          }
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#08090F' },
-  scrollContent: { paddingHorizontal: 14 },
-  header: {
+  root: { flex: 1, backgroundColor: '#05060B' },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, marginBottom: 8 },
+  title: { color: '#FFFFFF', fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
+  iconPill: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  filterRail: { paddingHorizontal: 14, gap: 8, alignItems: 'center' },
+  pill: { height: 32, paddingHorizontal: 13, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.08)', justifyContent: 'center' },
+  pillActive: { backgroundColor: '#FFFFFF' },
+  pillText: { color: 'rgba(255,255,255,0.82)', fontSize: 12.5, fontWeight: '600' },
+  pillTextActive: { color: '#000000' },
+  sectionTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '700', marginLeft: 4, marginBottom: 8 },
+  resumeCard: { width: 200, height: 112, borderRadius: 14, overflow: 'hidden', backgroundColor: '#13151E' },
+  resumeScrim: { flex: 1, justifyContent: 'flex-end', padding: 9, backgroundColor: 'rgba(0,0,0,0.42)', gap: 5 },
+  resumeTitle: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' },
+  resumeTrack: { height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.28)' },
+  resumeFill: { height: '100%', backgroundColor: '#FFFFFF', borderRadius: 2 },
+  tile: { flex: 1, margin: 4, gap: 5 },
+  poster: { width: '100%', aspectRatio: 2 / 3, borderRadius: 12, overflow: 'hidden', backgroundColor: '#14161F' },
+  posterFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  rating: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  brandPill: { height: 38, borderRadius: 19, justifyContent: 'center' },
-  brandInner: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 8 },
-  brandGem: { width: 20, height: 20, borderRadius: 10 },
-  brandText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' },
-  circleBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  heroWindow: {
-    height: 290,
-    borderRadius: 28,
-    overflow: 'hidden',
-    padding: 12,
-    justifyContent: 'space-between',
-    marginBottom: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.22)',
-  },
-  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  specBadge: {
-    backgroundColor: 'rgba(12,14,22,0.6)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    gap: 3,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
     borderRadius: 6,
   },
-  specBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
-  heroFooter: { borderRadius: 22 },
-  heroFooterRow: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 10 },
-  heroSub: { color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: '700' },
-  heroTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginTop: 2 },
-  playOrb: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sectionHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    marginBottom: 12,
-  },
-  sectionTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
-  sectionMeta: { color: 'rgba(255,255,255,0.52)', fontSize: 11.5, fontWeight: '600' },
-  bentoGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12 },
-  bentoCard: {
-    width: '48%',
-    aspectRatio: 0.72,
-    borderRadius: 24,
-    overflow: 'hidden',
-    padding: 8,
-    justifyContent: 'space-between',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  ratingBadge: {
-    alignSelf: 'flex-end',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(10,12,18,0.72)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 99,
-  },
-  ratingText: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '700' },
-  captionGlass: { borderRadius: 16 },
-  captionInner: { paddingHorizontal: 10, paddingVertical: 8 },
-  captionTitle: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  captionSub: { color: 'rgba(255,255,255,0.72)', fontSize: 10.5, marginTop: 1 },
+  ratingText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
+  tileTitle: { color: 'rgba(255,255,255,0.9)', fontSize: 11.5, fontWeight: '600' },
+  centerBox: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 120 },
 });

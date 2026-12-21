@@ -7,12 +7,19 @@ on:
 
 jobs:
   build-ios-ipa:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
 
     steps:
       - name: Checkout PrismTV Repository
         uses: actions/checkout@v4
+
+      - name: Select Xcode 26 (iOS 26 SDK)
+        run: |
+          if ls -d /Applications/Xcode_26*.app >/dev/null 2>&1; then
+            sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)/Contents/Developer"
+          fi
+          xcodebuild -version
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4

@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
@@ -7,433 +8,336 @@ import {
   Text,
   View,
 } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Haptics from 'expo-haptics';
-import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { usePrismStore } from '@/store/usePrismStore';
-import { StreamItem } from '@/types/iptv';
+import { getCategoriesByKind, getStreamsPage } from '@/db/database';
+import { fetchXtreamShortEpg } from '@/providers/xtreamAdapter';
+import { Category, ShortEpgInfo, StreamItem } from '@/types/iptv';
+
+const PAGE_SIZE = 100;
 
 export default function LiveTabScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [selectedCat, setSelectedCat] = useState('all');
+  const {
+    profiles,
+    activeProfileId,
+    catalogVersion,
+    favorites,
+    unlockedCategoryIds,
+    unlockCategory,
+    toggleFavorite,
+    setNowPlaying,
+  } = usePrismStore();
 
-  const categories = usePrismStore((s) => s.categories);
-  const streams = usePrismStore((s) => s.streams);
-  const unlockedIds = usePrismStore((s) => s.unlockedCategoryIds);
-  const unlockCategory = usePrismStore((s) => s.unlockCategory);
-  const setNowPlaying = usePrismStore((s) => s.setNowPlaying);
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
 
-  const liveCats = useMemo(
-    () => categories.filter((c) => c.kind === 'live' && !c.isHidden),
-    [categories]
+  const [cats, setCats] = useState<Category[]>([]);
+  const [selectedCat, setSelectedCat] = useState<string>('all');
+  const [channels, setChannels] = useState<StreamItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [epgCache, setEpgCache] = useState<Record<string, ShortEpgInfo>>({});
+  const epgInFlight = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!activeProfileId) return;
+    getCategoriesByKind(activeProfileId, 'live', false)
+      .then((list) => setCats(list))
+      .catch(() => setCats([]));
+  }, [activeProfileId, catalogVersion]);
+
+  const loadChannels = useCallback(
+    async (reset: boolean) => {
+      if (!activeProfileId) return;
+      const offset = reset ? 0 : channels.length;
+      if (reset) setLoading(true);
+      else setLoadingMore(true);
+      try {
+        const page = await getStreamsPage({
+          profileId: activeProfileId,
+          kind: 'live',
+          categoryId: selectedCat === 'favs' ? undefined : selectedCat,
+          onlyFavorites: selectedCat === 'favs',
+          unlockedIds: unlockedCategoryIds,
+          limit: PAGE_SIZE,
+          offset,
+        });
+        setHasMore(page.length === PAGE_SIZE);
+        setChannels((prev) => (reset ? page : [...prev, ...page]));
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [activeProfileId, selectedCat, unlockedCategoryIds, channels.length]
   );
 
-  const activeCat = liveCats.find((c) => c.id === selectedCat) || liveCats[0];
-  const isLocked = Boolean(activeCat?.isLocked && !unlockedIds[activeCat.id]);
+  useEffect(() => {
+    loadChannels(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProfileId, selectedCat, catalogVersion, unlockedCategoryIds]);
 
-  const liveChannels = useMemo(() => {
-    const allLive = streams.filter((s) => s.kind === 'live');
-    return allLive.filter((ch) => {
-      const cat = categories.find((c) => c.id === ch.categoryId);
-      if (cat?.isHidden) return false;
-      if (selectedCat === 'all') {
-        if (cat?.isLocked && !unlockedIds[cat.id]) return false;
-        return true;
-      }
-      return ch.categoryId === selectedCat;
-    });
-  }, [streams, categories, selectedCat, unlockedIds]);
+  const loadVisibleEpg = useCallback(
+    (item: StreamItem) => {
+      if (!activeProfile || activeProfile.type !== 'xtream' || !item.remoteId) return;
+      if (epgCache[item.id] || epgInFlight.current.has(item.id)) return;
+      epgInFlight.current.add(item.id);
+      fetchXtreamShortEpg(activeProfile, item.remoteId).then((res) => {
+        if (res) {
+          setEpgCache((prev) => ({ ...prev, [item.id]: res }));
+        }
+      });
+    },
+    [activeProfile, epgCache]
+  );
 
-  const hero = liveChannels[0] || streams.find((s) => s.kind === 'live');
-
-  const handlePlay = (item: StreamItem) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    setNowPlaying(item);
-    router.push('/player');
-  };
+  const selectedCatObj = cats.find((c) => c.id === selectedCat);
+  const isLocked = Boolean(selectedCatObj?.isLocked && !unlockedCategoryIds[selectedCatObj.id]);
 
   const handleUnlock = async (catId: string) => {
     try {
-      const hasHw = await LocalAuthentication.hasHardwareAsync();
-      if (!hasHw) {
+      const hw = await LocalAuthentication.hasHardwareAsync();
+      if (!hw) {
         unlockCategory(catId);
         return;
       }
       const res = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Kilitli IPTV kategorisini aç',
+        promptMessage: 'Kilitli kategoriyi aç',
         cancelLabel: 'Vazgeç',
       });
-      if (res.success) {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        unlockCategory(catId);
-      }
+      if (res.success) unlockCategory(catId);
     } catch {
-      Alert.alert('Face ID Hatası', 'Doğrulama tamamlanamadı.');
+      Alert.alert('Face ID', 'Doğrulama tamamlanamadı.');
     }
   };
 
-  return (
-    <View style={styles.root}>
-      <SpatialBackdrop />
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingTop: insets.top + 8, paddingBottom: 170 + insets.bottom },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Spatial Aurora Floating Header */}
-        <View style={styles.header}>
-          <LiquidGlassSurface style={styles.brandPill}>
-            <View style={styles.brandInner}>
-              <LinearGradient
-                colors={['#FFFFFF', '#93C5FD', '#FB7185']}
-                style={styles.brandGem}
-              />
-              <Text style={styles.brandText}>Prism Spatial</Text>
-            </View>
-          </LiquidGlassSurface>
+  const renderChannel = ({ item }: { item: StreamItem }) => {
+    const isFav = favorites.includes(item.id);
+    const epg = epgCache[item.id];
+    if (!epg && activeProfile?.type === 'xtream' && channels.indexOf(item) < 18) {
+      loadVisibleEpg(item);
+    }
+    const abbr = item.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'TV';
 
-          <View style={styles.headerActions}>
-            <Pressable
-              onPress={() => router.push('/multiview')}
-              accessibilityLabel="2x2 Multiview Aç"
-            >
-              <LiquidGlassSurface style={styles.circleBtn} interactive>
-                <Ionicons name="grid-outline" size={18} color="#FFFFFF" />
-              </LiquidGlassSurface>
-            </Pressable>
-            <Pressable
-              onPress={() => router.push('/settings')}
-              accessibilityLabel="Ayarlar"
-            >
-              <LiquidGlassSurface style={styles.circleBtn} interactive>
-                <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
-              </LiquidGlassSurface>
-            </Pressable>
-          </View>
+    return (
+      <Pressable
+        style={styles.row}
+        onPress={() => {
+          Haptics.selectionAsync().catch(() => {});
+          setNowPlaying(item, { playlist: channels });
+          router.push('/player');
+        }}
+      >
+        <View style={styles.logoBox}>
+          {item.logoUrl ? (
+            <Image
+              source={{ uri: item.logoUrl }}
+              style={styles.logoImg}
+              contentFit="contain"
+              transition={150}
+            />
+          ) : (
+            <Text style={styles.logoAbbr}>{abbr}</Text>
+          )}
         </View>
 
-        {/* visionOS Floating Window Hero */}
-        {hero ? (
-          <View style={styles.heroWindow}>
-            <Image
-              source={{ uri: hero.snapshotUri || hero.backdropUrl || hero.logoUrl }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-            />
-            <LinearGradient
-              colors={['rgba(0,0,0,0.32)', 'transparent', 'rgba(0,0,0,0.58)']}
-              style={StyleSheet.absoluteFill}
-            />
-            <View style={styles.heroTopBadges}>
-              <View style={styles.liveBadge}>
-                <View style={styles.liveDot} />
-                <Text style={styles.liveBadgeText}>CANLI</Text>
-              </View>
-              <View style={styles.specBadge}>
-                <Text style={styles.specBadgeText}>
-                  {(hero.specs || ['4K HDR', '50 FPS']).join(' · ')}
-                </Text>
-              </View>
+        <View style={styles.rowBody}>
+          <Text style={styles.chName} numberOfLines={1}>
+            {item.name}
+          </Text>
+          <Text style={styles.epgText} numberOfLines={1}>
+            {epg?.nowTitle || item.epgNow || (item.containerExt || 'LIVE').toUpperCase()}
+          </Text>
+          {epg && epg.progress > 0 ? (
+            <View style={styles.epgTrack}>
+              <View style={[styles.epgFill, { width: `${Math.round(epg.progress * 100)}%` }]} />
             </View>
+          ) : null}
+        </View>
 
-            <LiquidGlassSurface style={styles.heroGlassFooter}>
-              <View style={styles.heroFooterRow}>
-                <View style={styles.heroMeta}>
-                  <Text style={styles.heroEyebrow} numberOfLines={1}>
-                    {hero.name} · {hero.engineHint || 'AVPlayer'}
-                  </Text>
-                  <Text style={styles.heroTitle} numberOfLines={1}>
-                    {hero.epgNow || hero.name}
-                  </Text>
-                </View>
-                <Pressable
-                  style={styles.heroPlayOrb}
-                  onPress={() => handlePlay(hero)}
-                  accessibilityLabel="Canlı yayını başlat"
-                >
-                  <Ionicons name="play" size={19} color="#000000" style={{ marginLeft: 2 }} />
-                </Pressable>
-              </View>
+        <Pressable
+          style={styles.favBtn}
+          onPress={() => toggleFavorite(item.id)}
+          accessibilityLabel="Favorilere ekle"
+        >
+          <Ionicons
+            name={isFav ? 'star' : 'star-outline'}
+            size={18}
+            color={isFav ? '#FFD60A' : 'rgba(255,255,255,0.35)'}
+          />
+        </Pressable>
+      </Pressable>
+    );
+  };
+
+  return (
+    <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.title}>Canlı TV</Text>
+          <Text style={styles.sub}>{activeProfile?.name || 'IPTV'}</Text>
+        </View>
+        <View style={styles.headerActions}>
+          <Pressable onPress={() => router.push('/multiview')}>
+            <LiquidGlassSurface style={styles.iconPill} interactive>
+              <Ionicons name="grid-outline" size={18} color="#FFFFFF" />
             </LiquidGlassSurface>
-          </View>
-        ) : null}
+          </Pressable>
+          <Pressable onPress={() => router.push('/settings')}>
+            <LiquidGlassSurface style={styles.iconPill} interactive>
+              <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
+            </LiquidGlassSurface>
+          </Pressable>
+        </View>
+      </View>
 
-        {/* Category Filter Pills */}
+      <View style={{ height: 46 }}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRail}
         >
-          {liveCats.map((cat) => {
-            const active = selectedCat === cat.id;
-            const locked = cat.isLocked && !unlockedIds[cat.id];
+          <Pressable
+            style={[styles.pill, selectedCat === 'favs' && styles.pillActive]}
+            onPress={() => setSelectedCat('favs')}
+          >
+            <Ionicons
+              name="star"
+              size={12}
+              color={selectedCat === 'favs' ? '#000000' : '#FFD60A'}
+            />
+            <Text style={[styles.pillText, selectedCat === 'favs' && styles.pillTextActive]}>
+              Favoriler
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[styles.pill, selectedCat === 'all' && styles.pillActive]}
+            onPress={() => setSelectedCat('all')}
+          >
+            <Text style={[styles.pillText, selectedCat === 'all' && styles.pillTextActive]}>
+              Tümü
+            </Text>
+          </Pressable>
+          {cats.map((c) => {
+            const active = selectedCat === c.id;
+            const locked = c.isLocked && !unlockedCategoryIds[c.id];
             return (
               <Pressable
-                key={cat.id}
-                onPress={() => setSelectedCat(cat.id)}
-                style={[styles.filterPill, active && styles.filterPillActive]}
+                key={c.id}
+                style={[styles.pill, active && styles.pillActive]}
+                onPress={() => setSelectedCat(c.id)}
               >
                 {locked ? (
-                  <Ionicons
-                    name="lock-closed"
-                    size={12}
-                    color={active ? '#000000' : '#FFFFFF'}
-                  />
+                  <Ionicons name="lock-closed" size={11} color={active ? '#000' : '#FFD60A'} />
                 ) : null}
-                <Text style={[styles.filterText, active && styles.filterTextActive]}>
-                  {cat.name}
-                </Text>
+                <Text style={[styles.pillText, active && styles.pillTextActive]}>{c.name}</Text>
               </Pressable>
             );
           })}
         </ScrollView>
+      </View>
 
-        {isLocked && activeCat ? (
-          <LiquidGlassSurface style={styles.lockedCard}>
-            <Ionicons name="scan-outline" size={34} color="#FFFFFF" />
-            <Text style={styles.lockedTitle}>{activeCat.name} Kilitli</Text>
-            <Text style={styles.lockedDesc}>
-              Bu kategori Face ID koruması altındadır. Açmak için doğrulayın.
-            </Text>
-            <Pressable
-              style={styles.unlockBtn}
-              onPress={() => handleUnlock(activeCat.id)}
-            >
-              <Text style={styles.unlockBtnText}>Face ID ile Aç</Text>
-            </Pressable>
-          </LiquidGlassSurface>
-        ) : (
-          <>
-            <View style={styles.sectionHead}>
-              <Text style={styles.sectionTitle}>Canlı Görsel Mozaik</Text>
-              <Text style={styles.sectionMeta}>{liveChannels.length} Akış</Text>
-            </View>
-
-            <View style={styles.mosaicList}>
-              {liveChannels.map((ch) => (
-                <Pressable
-                  key={ch.id}
-                  style={styles.streamCard}
-                  onPress={() => handlePlay(ch)}
-                >
-                  {/* Smart Fallback: Last snapshot > Backdrop > Logo-color ambient gradient */}
-                  {ch.snapshotUri || ch.backdropUrl ? (
-                    <Image
-                      source={{ uri: ch.snapshotUri || ch.backdropUrl }}
-                      style={StyleSheet.absoluteFill}
-                      contentFit="cover"
-                    />
-                  ) : (
-                    <LinearGradient
-                      colors={[ch.accentColor || '#1D4ED8', '#0C0E16']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={StyleSheet.absoluteFill}
-                    />
-                  )}
-                  <LinearGradient
-                    colors={['rgba(0,0,0,0.34)', 'transparent', 'rgba(0,0,0,0.62)']}
-                    style={StyleSheet.absoluteFill}
-                  />
-
-                  <View style={styles.cardTopRow}>
-                    <LiquidGlassSurface style={styles.channelPill}>
-                      <View style={styles.channelPillInner}>
-                        <View
-                          style={[
-                            styles.accentDot,
-                            { backgroundColor: ch.accentColor || '#FB7185' },
-                          ]}
-                        />
-                        <Text style={styles.channelPillText}>{ch.name}</Text>
-                      </View>
-                    </LiquidGlassSurface>
-                    <View style={styles.specBadge}>
-                      <Text style={styles.specBadgeText}>
-                        {ch.engineHint || 'AVPlayer'}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <LiquidGlassSurface style={styles.cardBottomGlass}>
-                    <View style={styles.cardBottomInner}>
-                      <Text style={styles.cardEpg} numberOfLines={1}>
-                        {ch.epgNow || 'Canlı Yayın Akışı'}
-                      </Text>
-                      <View style={styles.epgTrack}>
-                        <View
-                          style={[
-                            styles.epgFill,
-                            { width: `${Math.round((ch.epgProgress || 0.5) * 100)}%` },
-                          ]}
-                        />
-                      </View>
-                    </View>
-                  </LiquidGlassSurface>
-                </Pressable>
-              ))}
-            </View>
-          </>
-        )}
-      </ScrollView>
+      {isLocked && selectedCatObj ? (
+        <View style={styles.centerBox}>
+          <Ionicons name="scan-outline" size={40} color="#FFFFFF" />
+          <Text style={styles.emptyTitle}>{selectedCatObj.name} Kilitli</Text>
+          <Pressable style={styles.unlockBtn} onPress={() => handleUnlock(selectedCatObj.id)}>
+            <Text style={styles.unlockBtnText}>Face ID ile Aç</Text>
+          </Pressable>
+        </View>
+      ) : loading ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator color="#FFFFFF" />
+        </View>
+      ) : channels.length === 0 ? (
+        <View style={styles.centerBox}>
+          <Ionicons name="tv-outline" size={34} color="rgba(255,255,255,0.4)" />
+          <Text style={styles.emptyTitle}>Bu kategoride kanal bulunamadı</Text>
+        </View>
+      ) : (
+        <FlashList
+          data={channels}
+          keyExtractor={(item) => item.id}
+          renderItem={renderChannel}
+          contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 170 + insets.bottom }}
+          onEndReached={() => {
+            if (hasMore && !loadingMore) loadChannels(false);
+          }}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMore ? <ActivityIndicator color="#FFFFFF" style={{ padding: 16 }} /> : null
+          }
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#08090F' },
-  scrollContent: { paddingHorizontal: 14 },
+  root: { flex: 1, backgroundColor: '#05060B' },
   header: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  brandPill: { height: 38, borderRadius: 19, justifyContent: 'center' },
-  brandInner: {
-    flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    gap: 8,
+    paddingHorizontal: 16,
+    marginBottom: 8,
   },
-  brandGem: { width: 20, height: 20, borderRadius: 10 },
-  brandText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '800', letterSpacing: -0.3 },
+  title: { color: '#FFFFFF', fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
+  sub: { color: 'rgba(235,235,245,0.52)', fontSize: 12, fontWeight: '600', marginTop: 1 },
   headerActions: { flexDirection: 'row', gap: 8 },
-  circleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroWindow: {
-    height: 290,
-    borderRadius: 28,
-    overflow: 'hidden',
-    marginBottom: 14,
-    justifyContent: 'space-between',
-    padding: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.22)',
-  },
-  heroTopBadges: { flexDirection: 'row', gap: 6, alignItems: 'center' },
-  liveBadge: {
+  iconPill: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  filterRail: { paddingHorizontal: 14, gap: 8, alignItems: 'center' },
+  pill: {
+    height: 34,
+    paddingHorizontal: 13,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.08)',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#E11D48',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
   },
-  liveDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#FFFFFF' },
-  liveBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
-  specBadge: {
-    backgroundColor: 'rgba(12,14,22,0.62)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.22)',
-  },
-  specBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
-  heroGlassFooter: { borderRadius: 22 },
-  heroFooterRow: {
+  pillActive: { backgroundColor: '#FFFFFF' },
+  pillText: { color: 'rgba(255,255,255,0.82)', fontSize: 13, fontWeight: '600' },
+  pillTextActive: { color: '#000000' },
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    gap: 10,
+    backgroundColor: '#111218',
+    borderRadius: 14,
+    padding: 10,
+    marginBottom: 8,
+    gap: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
-  heroMeta: { flex: 1 },
-  heroEyebrow: { color: 'rgba(255,255,255,0.82)', fontSize: 11, fontWeight: '700' },
-  heroTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '800', marginTop: 2 },
-  heroPlayOrb: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#FFFFFF',
+  logoBox: {
+    width: 52,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: '#1B1D26',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
-  filterRail: { gap: 8, paddingBottom: 14 },
-  filterPill: {
-    height: 34,
-    paddingHorizontal: 14,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.16)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  filterPillActive: { backgroundColor: '#FFFFFF', borderColor: '#FFFFFF' },
-  filterText: { color: 'rgba(255,255,255,0.78)', fontSize: 13, fontWeight: '600' },
-  filterTextActive: { color: '#000000' },
-  lockedCard: {
-    borderRadius: 24,
-    padding: 26,
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 6,
-  },
-  lockedTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
-  lockedDesc: { color: 'rgba(255,255,255,0.72)', fontSize: 13, textAlign: 'center' },
-  unlockBtn: {
-    marginTop: 6,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 20,
-    paddingVertical: 11,
-    borderRadius: 22,
-  },
+  logoImg: { width: 44, height: 30 },
+  logoAbbr: { color: 'rgba(255,255,255,0.85)', fontSize: 11, fontWeight: '800' },
+  rowBody: { flex: 1, gap: 3 },
+  chName: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  epgText: { color: 'rgba(235,235,245,0.62)', fontSize: 12 },
+  epgTrack: { height: 2.5, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.14)', overflow: 'hidden', marginTop: 2 },
+  epgFill: { height: '100%', backgroundColor: '#E11D48' },
+  favBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  centerBox: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingBottom: 120 },
+  emptyTitle: { color: 'rgba(255,255,255,0.75)', fontSize: 15, fontWeight: '600' },
+  unlockBtn: { backgroundColor: '#FFFFFF', paddingHorizontal: 22, paddingVertical: 11, borderRadius: 22 },
   unlockBtnText: { color: '#000000', fontSize: 14, fontWeight: '700' },
-  sectionHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    marginBottom: 10,
-  },
-  sectionTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', letterSpacing: -0.3 },
-  sectionMeta: { color: 'rgba(255,255,255,0.52)', fontSize: 12, fontWeight: '600' },
-  mosaicList: { gap: 12 },
-  streamCard: {
-    height: 162,
-    borderRadius: 24,
-    overflow: 'hidden',
-    padding: 10,
-    justifyContent: 'space-between',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  cardTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  channelPill: { borderRadius: 14 },
-  channelPillInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    gap: 6,
-  },
-  accentDot: { width: 7, height: 7, borderRadius: 4 },
-  channelPillText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' },
-  cardBottomGlass: { borderRadius: 16 },
-  cardBottomInner: { paddingHorizontal: 12, paddingVertical: 9, gap: 5 },
-  cardEpg: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  epgTrack: {
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.22)',
-    overflow: 'hidden',
-  },
-  epgFill: { height: '100%', backgroundColor: '#FFFFFF', borderRadius: 2 },
 });
