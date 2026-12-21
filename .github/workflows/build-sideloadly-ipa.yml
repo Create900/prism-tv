@@ -1,0 +1,76 @@
+name: Build Unsigned PrismTV IPA (Sideloadly)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout PrismTV Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Dependencies & Align Expo SDK 54
+        run: |
+          npm install --legacy-peer-deps
+          npx expo install --fix
+
+      - name: Run TypeScript Check
+        run: npx tsc --noEmit
+
+      - name: Prebuild Native iOS Project
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods (including MobileVLCKit)
+        run: |
+          cd ios
+          pod install --repo-update
+
+      - name: Build Unsigned Release Archive (arm64 iPhone 16 Pro)
+        run: |
+          cd ios
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          echo "Building Workspace=$WORKSPACE Scheme=$SCHEME"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/PrismTV.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            archive
+
+      - name: Package PrismTV-unsigned.ipa
+        run: |
+          mkdir -p "$RUNNER_TEMP/Payload"
+          APP_PATH=$(find "$RUNNER_TEMP/PrismTV.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: .app bundle not found in archive"
+            exit 1
+          fi
+          cp -R "$APP_PATH" "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP"
+          zip -qry "PrismTV-unsigned.ipa" Payload
+          ls -lh "PrismTV-unsigned.ipa"
+          echo "IPA_PATH=$RUNNER_TEMP/PrismTV-unsigned.ipa" >> $GITHUB_ENV
+
+      - name: Upload PrismTV-unsigned.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrismTV-unsigned-ipa
+          path: ${{ env.IPA_PATH }}
+          retention-days: 30

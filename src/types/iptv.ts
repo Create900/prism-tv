@@ -1,0 +1,118 @@
+export type ProviderType = 'xtream' | 'm3u' | 'stalker';
+export type ContentKind = 'live' | 'movie' | 'series';
+export type PlaybackEngine = 'AVPlayer' | 'VLCKit';
+export type SmoothMotionMode = 'off' | 'cinema120' | 'smooth60';
+
+export interface Profile {
+  id: string;
+  name: string;
+  type: ProviderType;
+  serverUrl: string;
+  userAgent: string;
+  active: boolean;
+  lastSyncedAt?: string;
+  statsLabel?: string;
+  /** Stored securely in expo-secure-store under key `prism_creds_<id>` */
+  username?: string;
+  password?: string;
+  macAddress?: string;
+}
+
+export interface Category {
+  id: string;
+  profileId: string;
+  remoteId: string;
+  name: string;
+  kind: ContentKind;
+  isHidden: boolean;
+  isLocked: boolean;
+  sortOrder: number;
+}
+
+export interface StreamItem {
+  id: string;
+  profileId: string;
+  categoryId: string;
+  kind: ContentKind;
+  name: string;
+  streamUrl: string;
+  logoUrl?: string;
+  backdropUrl?: string;
+  epgChannelId?: string;
+  epgNow?: string;
+  epgNext?: string;
+  epgProgress?: number;
+  containerExt?: string;
+  rating?: string;
+  year?: string;
+  plot?: string;
+  genre?: string;
+  accentColor?: string;
+  durationLabel?: string;
+  snapshotUri?: string;
+  engineHint?: PlaybackEngine;
+  specs?: string[];
+  remoteId?: string;
+  catchupDays?: number;
+}
+
+export interface SeriesEpisode {
+  id: string;
+  seasonNum: number;
+  episodeNum: number;
+  title: string;
+  durationLabel: string;
+  plot: string;
+  streamUrl: string;
+  containerExt?: string;
+  stillUrl?: string;
+}
+
+export interface WatchProgress {
+  streamId: string;
+  positionSec: number;
+  durationSec: number;
+  updatedAt: string;
+  completed: boolean;
+}
+
+export interface DownloadItem {
+  id: string;
+  streamId: string;
+  title: string;
+  subtitle: string;
+  remoteUrl: string;
+  localUri: string;
+  backdropUrl?: string;
+  progress: number; // 0..1
+  sizeLabel: string;
+  status: 'downloading' | 'paused' | 'done' | 'error';
+  resumableData?: string;
+}
+
+export interface OpenSubtitleResult {
+  id: string;
+  fileId: number;
+  language: string;
+  release: string;
+  downloadCount: number;
+  matchScore: string;
+}
+
+export interface PrismBackupPayload {
+  app: 'PrismTV';
+  version: '1.0.0';
+  exportedAt: string;
+  profiles: Array<Omit<Profile, 'password' | 'username' | 'macAddress'>>;
+  credentials: Record<string, { username?: string; password?: string; macAddress?: string }>;
+  hiddenCategoryIds: string[];
+  lockedCategoryIds: string[];
+  favorites: string[];
+  watchProgress: WatchProgress[];
+  preferences: {
+    userAgent: string;
+    yadif2xEnabled: boolean;
+    smoothMotionMode: SmoothMotionMode;
+    openSubtitlesApiKey: string;
+  };
+}
