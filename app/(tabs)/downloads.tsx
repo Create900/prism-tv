@@ -10,6 +10,7 @@ import { usePrismStore } from '@/store/usePrismStore';
 import { getWatchProgressForStream } from '@/db/database';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import {
+  cleanupAllWatchedOfflineDownloads,
   formatBytes,
   getOfflineStorageStats,
   pauseOfflineDownload,
@@ -27,6 +28,7 @@ export default function ArchiveTabScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const downloads = usePrismStore((s) => s.downloads);
+  const autoDeleteWatchedDownloads = usePrismStore((s) => s.autoDeleteWatchedDownloads);
   const updateDownloadProgress = usePrismStore((s) => s.updateDownloadProgress);
   const removeDownloadState = usePrismStore((s) => s.removeDownloadState);
   const setNowPlaying = usePrismStore((s) => s.setNowPlaying);
@@ -48,6 +50,11 @@ export default function ArchiveTabScreen() {
         setProgressMap({});
         return;
       }
+      if (autoDeleteWatchedDownloads) {
+        cleanupAllWatchedOfflineDownloads(downloads, getWatchProgressForStream, removeDownloadState).catch(
+          () => {}
+        );
+      }
       Promise.all(
         downloads.map(async (d) => [d.streamId, await getWatchProgressForStream(d.streamId)] as const)
       )
@@ -59,7 +66,7 @@ export default function ArchiveTabScreen() {
           setProgressMap(next);
         })
         .catch(() => {});
-    }, [refreshDiskStats, downloads])
+    }, [refreshDiskStats, downloads, autoDeleteWatchedDownloads, removeDownloadState])
   );
 
   const storageSummary = useMemo(() => {
@@ -218,15 +225,23 @@ export default function ArchiveTabScreen() {
               const isDownloading = item.status === 'downloading';
               const pctText = `${Math.round(item.progress * 100)}%`;
               const wp = progressMap[item.streamId];
-              const hasResume = Boolean(
-                isDone && wp && !wp.completed && wp.positionSec > 5 && wp.durationSec > 0
-              );
-              const watchRatio = hasResume
-                ? Math.max(0.05, Math.min(0.96, wp!.positionSec / wp!.durationSec))
-                : 0;
-              const remMin = hasResume
-                ? Math.max(1, Math.round(Math.max(0, wp!.durationSec - wp!.positionSec) / 60))
-                : 0;
+              const hasResume = Boolean(isDone && wp && !wp.completed && wp.positionSec > 5);
+              const watchRatio =
+                hasResume && wp!.durationSec > 0
+                  ? Math.max(0.05, Math.min(0.96, wp!.positionSec / wp!.durationSec))
+                  : hasResume
+                    ? 0.15
+                    : 0;
+              const remMin =
+                hasResume && wp!.durationSec > 0
+                  ? Math.max(1, Math.round(Math.max(0, wp!.durationSec - wp!.positionSec) / 60))
+                  : 0;
+              const resumeLabel =
+                remMin > 0
+                  ? `${remMin} dk kaldı`
+                  : hasResume
+                    ? `${Math.max(1, Math.round(wp!.positionSec / 60))} dk izlendi`
+                    : '';
 
               return (
                 <PrismPressable
@@ -253,7 +268,7 @@ export default function ArchiveTabScreen() {
                       <Text style={styles.rowSub} numberOfLines={1}>
                         {isDone
                           ? hasResume
-                            ? `${remMin} dk kaldı • ${item.sizeLabel}`
+                            ? `${resumeLabel} • ${item.sizeLabel}`
                             : `${item.subtitle || 'Çevrimdışı'} • ${item.sizeLabel}`
                           : isDownloading
                             ? `İndiriliyor • ${pctText} • ${item.sizeLabel}`

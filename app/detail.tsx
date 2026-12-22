@@ -19,8 +19,8 @@ import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { getStreamById, getWatchProgressForSeries, getWatchProgressForStream } from '@/db/database';
 import { fetchXtreamSeriesEpisodes, fetchXtreamVodInfo } from '@/providers/xtreamAdapter';
-import { isHlsDownloadUrl, startOfflineDownload } from '@/services/downloadManager';
-import { SeriesEpisode, StreamItem, VodDetailInfo, WatchProgress } from '@/types/iptv';
+import { enqueueOfflineDownloads, isHlsDownloadUrl, startOfflineDownload } from '@/services/downloadManager';
+import { DownloadItem, SeriesEpisode, StreamItem, VodDetailInfo, WatchProgress } from '@/types/iptv';
 
 export default function DetailScreen() {
   const params = useLocalSearchParams<{ id?: string; streamId?: string }>();
@@ -31,6 +31,7 @@ export default function DetailScreen() {
     profiles,
     activeProfileId,
     favorites,
+    downloads,
     toggleFavorite,
     setNowPlaying,
     upsertDownloadState,
@@ -138,32 +139,97 @@ export default function DetailScreen() {
 
   const handleDownload = async () => {
     if (!item) return;
-    const url =
-      item.kind === 'series' && currentSeasonEps.length > 0
-        ? currentSeasonEps[0].streamUrl
-        : item.streamUrl;
+    const targetEp = item.kind === 'series' && currentSeasonEps.length > 0 ? currentSeasonEps[0] : null;
+    const url = targetEp ? targetEp.streamUrl : item.streamUrl;
     if (!url || isHlsDownloadUrl(url)) {
       Alert.alert('İndirme', 'Canlı veya HLS akışları doğrudan indirilemez.');
       return;
     }
-    const dlId = `dl-${Date.now()}`;
-    const dlItem = {
+    const streamId = targetEp ? `${item.id}_ep_${targetEp.id}` : item.id;
+    const title = targetEp
+      ? `${item.name} · S${targetEp.seasonNum} B${targetEp.episodeNum}`
+      : item.name;
+    const dlId = targetEp ? `dl-${item.id}-ep-${targetEp.id}` : `dl-${Date.now()}`;
+    const dlItem: DownloadItem = {
       id: dlId,
-      streamId: item.id,
-      title: item.name,
-      subtitle: item.genre || 'Çevrimdışı',
+      streamId,
+      title,
+      subtitle: targetEp ? targetEp.title : item.genre || 'Çevrimdışı',
       remoteUrl: url,
       localUri: '',
-      backdropUrl: item.logoUrl || item.backdropUrl,
+      backdropUrl: targetEp?.stillUrl || item.logoUrl || item.backdropUrl,
       progress: 0,
       sizeLabel: 'Hesaplanıyor...',
-      status: 'downloading' as const,
+      status: 'downloading',
     };
     upsertDownloadState(dlItem);
-    Alert.alert('İndirme Başladı', `${item.name} Arşiv sekmesine eklendi.`);
+    Alert.alert('İndirme Başladı', `${title} Arşiv sekmesine eklendi.`);
     await startOfflineDownload(dlItem, (id, p, st, extra) =>
       updateDownloadProgress(id, p, st, extra)
     );
+  };
+
+  const startBatchEpisodes = async (epsToQueue: SeriesEpisode[]) => {
+    if (!item || epsToQueue.length === 0) return;
+    const dlItems: DownloadItem[] = epsToQueue.map((ep) => ({
+      id: `dl-${item.id}-ep-${ep.id}`,
+      streamId: `${item.id}_ep_${ep.id}`,
+      title: `${item.name} · S${ep.seasonNum} B${ep.episodeNum}`,
+      subtitle: ep.title || `Sezon ${ep.seasonNum} Bölüm ${ep.episodeNum}`,
+      remoteUrl: ep.streamUrl,
+      localUri: '',
+      backdropUrl: ep.stillUrl || posterUri,
+      progress: 0,
+      sizeLabel: 'Sırada',
+      status: 'paused',
+    }));
+
+    const { queued, skipped } = await enqueueOfflineDownloads(
+      dlItems,
+      downloads,
+      (id, p, st, extra) => updateDownloadProgress(id, p, st, extra),
+      (queuedItem) => upsertDownloadState(queuedItem)
+    );
+
+    if (queued === 0) {
+      Alert.alert('Bilgi', 'Seçilen bölümler zaten indirilmiş veya HLS akışı olduğu için indirilemiyor.');
+    } else {
+      Alert.alert(
+        'Kuyruğa Eklendi',
+        `${queued} bölüm sıraya alındı${skipped > 0 ? ` (${skipped} atlandı)` : ''}. Arşiv sekmesinden takip edebilirsiniz.`
+      );
+    }
+  };
+
+  const handleBatchDownload = () => {
+    if (!item || currentSeasonEps.length === 0) return;
+    Haptics.selectionAsync().catch(() => {});
+
+    const unwatchedOrMissing = currentSeasonEps.filter((ep) => {
+      const sid = `${item.id}_ep_${ep.id}`;
+      const wp = epProgressMap[sid] ?? epProgressMap[ep.id];
+      const alreadyDownloaded = downloads.some(
+        (d) => d.streamId === sid && (d.status === 'done' || d.status === 'downloading')
+      );
+      return !alreadyDownloaded && !(wp && wp.completed);
+    });
+    const nextThree = (unwatchedOrMissing.length > 0 ? unwatchedOrMissing : currentSeasonEps).slice(0, 3);
+
+    Alert.alert('Toplu Bölüm İndirme', `Sezon ${selectedSeason} için indirme seçeneğini seçin:`, [
+      {
+        text: `Sonraki ${nextThree.length} Bölümü İndir`,
+        onPress: () => {
+          void startBatchEpisodes(nextThree);
+        },
+      },
+      {
+        text: `Tüm Sezonu İndir (${currentSeasonEps.length} Bölüm)`,
+        onPress: () => {
+          void startBatchEpisodes(currentSeasonEps);
+        },
+      },
+      { text: 'Vazgeç', style: 'cancel' },
+    ]);
   };
 
   const cycleSeason = () => {
@@ -311,7 +377,17 @@ export default function DetailScreen() {
                   <PrismIcon name="chevron.down" size={13} color={PRISM_COLORS.textSecondary} />
                 </LiquidGlassSurface>
               </PrismPressable>
-              <Text style={styles.epCount}>{currentSeasonEps.length} Bölüm</Text>
+              <View style={styles.seasonRightGroup}>
+                {currentSeasonEps.length > 0 ? (
+                  <PrismPressable onPress={handleBatchDownload} accessibilityLabel="Toplu İndir">
+                    <LiquidGlassSurface style={styles.seasonDownloadPill} interactive>
+                      <PrismIcon name="arrow.down.circle" size={13} color="#FFFFFF" />
+                      <Text style={styles.seasonDownloadText}>Sezonu İndir</Text>
+                    </LiquidGlassSurface>
+                  </PrismPressable>
+                ) : null}
+                <Text style={styles.epCount}>{currentSeasonEps.length} Bölüm</Text>
+              </View>
             </View>
 
             {epLoading ? (
@@ -499,6 +575,24 @@ const styles = StyleSheet.create({
   seasonPillText: {
     color: '#FFFFFF',
     fontSize: 13,
+    fontWeight: '600',
+  },
+  seasonRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  seasonDownloadPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  seasonDownloadText: {
+    color: '#FFFFFF',
+    fontSize: 12,
     fontWeight: '600',
   },
   epCount: {

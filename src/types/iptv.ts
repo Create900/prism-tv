@@ -147,5 +147,6 @@ export interface PrismBackupPayload {
     uiAnimationMode?: UiAnimationMode;
     liveFormat?: LiveStreamFormat;
     openSubtitlesApiKey: string;
+    autoDeleteWatchedDownloads?: boolean;
   };
 }

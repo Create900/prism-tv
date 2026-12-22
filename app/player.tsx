@@ -29,6 +29,8 @@ import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { getFallbackEngine } from '@/services/streamRouter';
 import { saveWatchProgress } from '@/db/database';
+import { scheduleAutoLocalBackup } from '@/services/backupService';
+import { cleanupWatchedOfflineDownload } from '@/services/downloadManager';
 import { resolveStalkerPlayback } from '@/providers/stalkerAdapter';
 import { downloadSubtitleToCache, searchOpenSubtitles } from '@/services/openSubtitles';
 import { AspectRatioMode, OpenSubtitleResult, SeriesEpisode, StreamItem } from '@/types/iptv';
@@ -170,13 +172,28 @@ export default function PlayerScreen() {
   ) => {
     if (!item || item.kind === 'live') return;
     if (!completed && currentTime <= 15) return;
+    const ratio = duration > 0 ? currentTime / duration : 0;
+    const isDone = completed || ratio > 0.92;
     saveWatchProgress({
       streamId: item.id,
       positionSec: currentTime,
       durationSec: duration,
       updatedAt: new Date().toISOString(),
-      completed: completed || (duration > 0 && currentTime / duration > 0.92),
-    }).catch(() => {});
+      completed: isDone,
+    })
+      .then(() => {
+        scheduleAutoLocalBackup();
+        const state = usePrismStore.getState();
+        if (state.autoDeleteWatchedDownloads && (completed || ratio >= 0.95)) {
+          cleanupWatchedOfflineDownload(
+            item.id,
+            completed ? 1 : ratio,
+            state.downloads,
+            state.removeDownloadState
+          ).catch(() => {});
+        }
+      })
+      .catch(() => {});
   };
 
   const nextEpisode = useMemo<SeriesEpisode | null>(() => {

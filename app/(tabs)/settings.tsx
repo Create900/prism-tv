@@ -20,12 +20,19 @@ import { Category, SmoothMotionMode, UiAnimationMode } from '@/types/iptv';
 import {
   deleteProfileAndData,
   getAllCategoriesForProfile,
+  getWatchProgressForStream,
   listCategoryFlagsForBackup,
   listWatchProgress,
   updateCategoryFlags,
 } from '@/db/database';
 import { syncUnifiedProvider } from '@/providers/unifiedSync';
-import { exportPrismBackup, importPrismBackup } from '@/services/backupService';
+import {
+  exportPrismBackup,
+  getAutoLocalBackupInfo,
+  importPrismBackup,
+  restoreAutoLocalBackup,
+} from '@/services/backupService';
+import { cleanupAllWatchedOfflineDownloads } from '@/services/downloadManager';
 
 const MOTION_OPTIONS: Array<{ key: SmoothMotionMode; label: string }> = [
   { key: 'off', label: 'Doğal' },
@@ -69,6 +76,7 @@ export default function SettingsScreen() {
     profiles,
     activeProfileId,
     favorites,
+    downloads,
     yadif2xEnabled,
     smoothMotionMode,
     networkCachingMs,
@@ -76,6 +84,7 @@ export default function SettingsScreen() {
     liveFormat,
     userAgent,
     openSubtitlesApiKey,
+    autoDeleteWatchedDownloads,
     toggleYadif2x,
     setSmoothMotionMode,
     setNetworkCachingMs,
@@ -83,6 +92,8 @@ export default function SettingsScreen() {
     setLiveFormat,
     setUserAgent,
     setOpenSubtitlesApiKey,
+    toggleAutoDeleteWatchedDownloads,
+    removeDownloadState,
     refreshProfiles,
     hydrate,
     setActiveProfileId,
@@ -92,11 +103,18 @@ export default function SettingsScreen() {
   const [cats, setCats] = useState<Category[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
+  const [autoBackupInfo, setAutoBackupInfo] = useState<{ exists: boolean; modifiedAt?: string }>({
+    exists: false,
+  });
   const [expandedPanel, setExpandedPanel] = useState<
     null | 'account' | 'engine' | 'format' | 'buffer' | 'backup' | 'categories'
   >(null);
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
+
+  useEffect(() => {
+    getAutoLocalBackupInfo().then(setAutoBackupInfo).catch(() => {});
+  }, [expandedPanel]);
 
   useEffect(() => {
     if (!activeProfileId) {
@@ -153,7 +171,7 @@ export default function SettingsScreen() {
         listCategoryFlagsForBackup(),
         listWatchProgress(500),
       ]);
-      const file = await exportPrismBackup({
+      await exportPrismBackup({
         profiles,
         activeProfileId: activeProfileId ?? undefined,
         hiddenCategoryIds: flags.hiddenCategoryIds,
@@ -167,9 +185,10 @@ export default function SettingsScreen() {
           uiAnimationMode,
           liveFormat,
           openSubtitlesApiKey,
+          autoDeleteWatchedDownloads,
         },
       });
-      Alert.alert('Yedek oluşturuldu', `${file} dışa aktarıldı.`);
+      Alert.alert('Yedek oluşturuldu', 'PrismTV yedeği paylaşıma hazırlandı.');
     } catch (e: any) {
       Alert.alert('Yedekleme hatası', e?.message || 'Yedek alınamadı.');
     }
@@ -188,6 +207,19 @@ export default function SettingsScreen() {
       );
     } catch (e: any) {
       Alert.alert('İçe aktarma hatası', e?.message || 'Dosya okunamadı.');
+    }
+  };
+
+  const handleRestoreAutoBackup = async () => {
+    try {
+      const payload = await restoreAutoLocalBackup();
+      await hydrate();
+      Alert.alert(
+        'Otomatik Yedek Yüklendi',
+        `${payload.profiles.length} profil ve ${payload.watchProgress?.length ?? 0} izleme kaydı geri yüklendi.`
+      );
+    } catch (e: any) {
+      Alert.alert('Geri yükleme hatası', e?.message || 'Otomatik yedek okunamadı.');
     }
   };
 
@@ -416,6 +448,29 @@ export default function SettingsScreen() {
             thumbColor="#FFFFFF"
           />
         </View>
+
+        <View style={[styles.row, styles.rowBorder]}>
+          <View style={styles.rowLeft}>
+            <SettingsBadge icon="trash" bg={PRISM_COLORS.bentoPressed} />
+            <Text style={styles.rowLabel}>İzlenen İndirmeleri Otomatik Sil</Text>
+          </View>
+          <Switch
+            value={autoDeleteWatchedDownloads}
+            onValueChange={() => {
+              const willEnable = !autoDeleteWatchedDownloads;
+              toggleAutoDeleteWatchedDownloads();
+              if (willEnable) {
+                cleanupAllWatchedOfflineDownloads(
+                  downloads,
+                  getWatchProgressForStream,
+                  removeDownloadState
+                ).catch(() => {});
+              }
+            }}
+            trackColor={{ false: PRISM_COLORS.bentoPressed, true: PRISM_COLORS.iosGreen }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
       </View>
 
       {/* Group 3: Security, Categories & Backup */}
@@ -483,6 +538,11 @@ export default function SettingsScreen() {
 
         {expandedPanel === 'backup' ? (
           <View style={styles.expandedArea}>
+            <Text style={styles.subHint}>
+              {autoBackupInfo.exists
+                ? `Otomatik Yerel Yedek: ${autoBackupInfo.modifiedAt || 'Mevcut'} (Dosyalar > PrismTV)`
+                : 'Hesap, favori veya izleme geçmişi değiştiğinde otomatik yerel yedek oluşturulur.'}
+            </Text>
             <View style={styles.inlineActions}>
               <PrismPressable style={styles.inlinePill} onPress={handleExportBackup}>
                 <PrismIcon name="square.and.arrow.up" size={14} color="#FFFFFF" />
@@ -491,6 +551,10 @@ export default function SettingsScreen() {
               <PrismPressable style={styles.inlinePill} onPress={handleImportBackup}>
                 <PrismIcon name="doc.text" size={14} color="#FFFFFF" />
                 <Text style={styles.inlinePillText}>Yedek Yükle</Text>
+              </PrismPressable>
+              <PrismPressable style={styles.inlinePill} onPress={handleRestoreAutoBackup}>
+                <PrismIcon name="arrow.triangle.2.circlepath" size={14} color="#FFFFFF" />
+                <Text style={styles.inlinePillText}>Son Otomatik Yedekten Geri Yükle</Text>
               </PrismPressable>
             </View>
           </View>

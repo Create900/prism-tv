@@ -824,6 +824,7 @@ export async function restoreBackupCollections(data: {
       ['uiAnimationMode', data.preferences.uiAnimationMode || 'subtle'],
       ['liveFormat', data.preferences.liveFormat || 'ts'],
       ['openSubtitlesApiKey', data.preferences.openSubtitlesApiKey || ''],
+      ['autoDeleteWatchedDownloads', data.preferences.autoDeleteWatchedDownloads ? '1' : '0'],
     ];
     if (data.activeProfileId) {
       prefPairs.push(['activeProfileId', data.activeProfileId]);

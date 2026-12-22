@@ -15,3 +15,5 @@
 --- PRISMTV V3.0 (17 YENİ ÖZELLİK) BAŞLANGICI ---
 
 - [Görev V3-2] `expo-brightness` kuruldu; `PrismVlcView`/`Module` ve `AVPlayer`'a `volume` bağlandı; `player.tsx` içine dikey kaydırma parlaklık/ses OSD, çift tık -/+10sn, uzun basılı tutma 2x hız hapı, ekran kilidi (🔒), uyku zamanlayıcısı (🌙: 15/30/60 dk/Bölüm Sonunda) ve bitime 15 sn kala çevrimiçi/çevrimdışı oto-sonraki bölüm geri sayımı (`downloads.tsx` çevrimdışı dizi kuyruğu dahil) eklendi; `npx.cmd tsc --noEmit` 0 hata.
+
+- [Görev V3-3] `downloads.tsx` kaldığı yerden devam + kalan süre/çubuk; `downloadManager.ts` ve `detail.tsx` sezon toplu/sonraki 3 bölüm indirme kuyruğu; `settings.tsx`/`player.tsx`/`downloads.tsx` izlenen (%95+) çevrimdışı bölümleri otomatik silme anahtarı; `backupService.ts` debounced otomatik yerel yedek (`backups/PrismTV-AutoBackup.prismbackup`) ve tek tuşla geri yükleme tamamlandı; `npx.cmd tsc --noEmit` 0 hata.

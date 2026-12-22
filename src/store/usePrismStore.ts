@@ -22,6 +22,7 @@ import {
   updateXtreamLiveFormat,
 } from '@/db/database';
 import { selectInitialEngine } from '@/services/streamRouter';
+import { scheduleAutoLocalBackup } from '@/services/backupService';
 
 interface PrismStore {
   isHydrated: boolean;
@@ -52,6 +53,7 @@ interface PrismStore {
   liveFormat: LiveStreamFormat;
   userAgent: string;
   openSubtitlesApiKey: string;
+  autoDeleteWatchedDownloads: boolean;
 
   // Accessibility / Liquid Glass & UI Animations
   reduceTransparency: boolean;
@@ -78,6 +80,7 @@ interface PrismStore {
   setLiveFormat: (fmt: LiveStreamFormat) => void;
   setUserAgent: (ua: string) => void;
   setOpenSubtitlesApiKey: (key: string) => void;
+  toggleAutoDeleteWatchedDownloads: () => void;
   unlockCategory: (catId: string) => void;
   toggleFavorite: (streamId: string) => Promise<void>;
   upsertDownloadState: (item: DownloadItem) => void;
@@ -121,13 +124,14 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   liveFormat: 'ts',
   userAgent: 'VLC/3.0.20 LibVLC',
   openSubtitlesApiKey: '',
+  autoDeleteWatchedDownloads: false,
   reduceTransparency: false,
   uiAnimationMode: 'subtle',
 
   hydrate: async () => {
     try {
       await recoverInterruptedDownloads();
-      const [profiles, favs, dls, savedActiveId, yadif, motion, aspectStr, cachingStr, uiAnim, fmt, ua, osKey, reduceTrans] =
+      const [profiles, favs, dls, savedActiveId, yadif, motion, aspectStr, cachingStr, uiAnim, fmt, ua, osKey, autoDelStr, reduceTrans] =
         await Promise.all([
           listProfiles(),
           listFavoriteIds(),
@@ -141,6 +145,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
           getPref('liveFormat', 'ts'),
           getPref('userAgent', 'VLC/3.0.20 LibVLC'),
           getPref('openSubtitlesApiKey', ''),
+          getPref('autoDeleteWatchedDownloads', '0'),
           Platform.OS === 'ios' && typeof AccessibilityInfo.isReduceTransparencyEnabled === 'function'
             ? AccessibilityInfo.isReduceTransparencyEnabled().catch(() => false)
             : Promise.resolve(false),
@@ -177,6 +182,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
         liveFormat: (fmt as LiveStreamFormat) || 'ts',
         userAgent: ua || 'VLC/3.0.20 LibVLC',
         openSubtitlesApiKey: osKey || '',
+        autoDeleteWatchedDownloads: autoDelStr === '1',
         reduceTransparency: reduceTrans,
         isHydrated: true,
       });
@@ -191,11 +197,13 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
     const nextActive =
       current && profiles.some((p) => p.id === current) ? current : profiles[0]?.id ?? null;
     set({ profiles, activeProfileId: nextActive, catalogVersion: get().catalogVersion + 1 });
+    scheduleAutoLocalBackup();
   },
 
   setActiveProfileId: async (id) => {
     set({ activeProfileId: id, catalogVersion: get().catalogVersion + 1, unlockedCategoryIds: {} });
     await setPref('activeProfileId', id ?? '');
+    scheduleAutoLocalBackup();
   },
 
   bumpCatalogVersion: () => set((s) => ({ catalogVersion: s.catalogVersion + 1 })),
@@ -276,6 +284,12 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
     setPref('openSubtitlesApiKey', key).catch(() => {});
   },
 
+  toggleAutoDeleteWatchedDownloads: () => {
+    const next = !get().autoDeleteWatchedDownloads;
+    set({ autoDeleteWatchedDownloads: next });
+    setPref('autoDeleteWatchedDownloads', next ? '1' : '0').catch(() => {});
+  },
+
   unlockCategory: (catId) =>
     set((s) => ({
       unlockedCategoryIds: { ...s.unlockedCategoryIds, [catId]: true },
@@ -288,6 +302,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
         ? [streamId, ...s.favorites.filter((id) => id !== streamId)]
         : s.favorites.filter((id) => id !== streamId),
     }));
+    scheduleAutoLocalBackup();
   },
 
   upsertDownloadState: (item) =>

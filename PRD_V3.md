@@ -20,7 +20,7 @@ Bu belge, `PrismTV` projesine mevcut **Stitch + iOS 26 Liquid Glass (Dark Prism 
   4) **Uyku Zamanlayıcısı (🌙):** `15 dk / 30 dk / 60 dk / Bölüm Sonunda` yayını otomatik durdurup oynatıcıdan güvenli çıkan sayaç ekle.
   5) **Otomatik Sonraki Bölüm Geçişi:** Dizilerde bitime 15 sn kala sağ altta **"Sonraki Bölüm (5..4..3)"** geri sayımlı otomatik geçiş kapsülü ekle (hem online hem çevrimdışı indirilmiş sonraki bölüm için çalışsın).
 
-- [ ] **Görev V3-3 (Arşiv Kaldığı Yerden Devam, Sezon Toplu İndirme/Oto-Silme & Otomatik Yerel Yedek):**
+- [x] **Görev V3-3 (Arşiv Kaldığı Yerden Devam, Sezon Toplu İndirme/Oto-Silme & Otomatik Yerel Yedek):**
   1) **Arşiv Kaldığı Yerden Devam (`downloads.tsx`):** İndirilen öğelerin `streamId` değerleri için SQLite `watch_progress` kayıtlarını çek; kartlarda izleme çubuğu + kalan dakikayı göster ve tıklanınca `{ seekSec: savedPositionSec }` ile tam kaldığı saniyeden başlat (online yarım bırakılıp indirilen film dahil!).
   2) **Toplu İndirme & Akıllı Temizlik (`detail.tsx`, `settings.tsx`, `downloadManager.ts`):** `detail.tsx` dizi sezon başlığına **"Tüm Sezonu / Sonraki 3 Bölümü İndir"** kuyruk butonu ekle; `settings.tsx` ve `downloadManager.ts` içine **"İzlenen İndirmeleri Otomatik Sil"** (bitirilen `%95+` çevrimdışı bölümleri temizleme) anahtarı ekle.
   3) **Sideloadly Veri Güvencesi (Otomatik Yerel Yedek):** Hesap, favori veya izleme geçmişi güncellendiğinde (debounced olarak) iOS `Dosyalar > PrismTV` (`documentDirectory/backups/PrismTV-AutoBackup.prismbackup`) içine sessizce güncel yedek yazan özelliği ve `settings.tsx` içine tek tuşla **"Son Otomatik Yedekten Geri Yükle"** seçeneğini ekle.

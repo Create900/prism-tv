@@ -302,3 +302,108 @@ export async function getOfflineStorageStats(
   }
   return { usedBytes, freeBytes, totalBytes };
 }
+
+const batchQueue: DownloadItem[] = [];
+let batchRunning = false;
+
+async function drainBatchQueue(onProgress: DownloadProgressCallback): Promise<void> {
+  if (batchRunning) return;
+  batchRunning = true;
+  try {
+    while (batchQueue.length > 0) {
+      const next = batchQueue.shift();
+      if (!next) continue;
+      if (isHlsDownloadUrl(next.remoteUrl) || isDownloadActive(next.id)) continue;
+      await startOfflineDownload(next, onProgress);
+    }
+  } finally {
+    batchRunning = false;
+  }
+}
+
+/**
+ * Enqueues multiple episodes/items for sequential offline download without flooding Xtream connections.
+ */
+export async function enqueueOfflineDownloads(
+  items: DownloadItem[],
+  existingDownloads: DownloadItem[],
+  onProgress: DownloadProgressCallback,
+  onQueued?: (item: DownloadItem) => void
+): Promise<{ queued: number; skipped: number }> {
+  let queued = 0;
+  let skipped = 0;
+
+  for (const item of items) {
+    if (!item.remoteUrl || isHlsDownloadUrl(item.remoteUrl)) {
+      skipped++;
+      continue;
+    }
+    const alreadyExists = existingDownloads.some(
+      (d) =>
+        (d.id === item.id || d.streamId === item.streamId) &&
+        (d.status === 'done' || d.status === 'downloading')
+    );
+    const alreadyQueued = batchQueue.some((q) => q.id === item.id || q.streamId === item.streamId);
+    if (alreadyExists || alreadyQueued || isDownloadActive(item.id)) {
+      skipped++;
+      continue;
+    }
+
+    const queuedItem: DownloadItem = {
+      ...item,
+      status: 'paused',
+      sizeLabel: 'Sırada',
+    };
+    await upsertDownload(queuedItem);
+    onQueued?.(queuedItem);
+    batchQueue.push(queuedItem);
+    queued++;
+  }
+
+  if (queued > 0) {
+    void drainBatchQueue(onProgress);
+  }
+  return { queued, skipped };
+}
+
+/**
+ * Removes an offline series episode once watched >= 95% when auto-delete is enabled.
+ */
+export async function cleanupWatchedOfflineDownload(
+  streamId: string,
+  progressRatio: number,
+  downloads: DownloadItem[],
+  onRemoved?: (id: string) => void
+): Promise<boolean> {
+  if (progressRatio < 0.95) return false;
+  if (!streamId.includes('_ep_')) return false;
+  const match = downloads.find((d) => d.status === 'done' && d.streamId === streamId);
+  if (!match) return false;
+  await removeOfflineDownload(match);
+  onRemoved?.(match.id);
+  return true;
+}
+
+export async function cleanupAllWatchedOfflineDownloads(
+  downloads: DownloadItem[],
+  getProgress: (streamId: string) => Promise<{ positionSec: number; durationSec: number; completed: boolean } | null>,
+  onRemoved?: (id: string) => void
+): Promise<number> {
+  let removedCount = 0;
+  for (const d of downloads) {
+    if (d.status !== 'done' || !d.streamId.includes('_ep_')) continue;
+    try {
+      const wp = await getProgress(d.streamId);
+      if (!wp) continue;
+      const ratio = wp.durationSec > 0 ? wp.positionSec / wp.durationSec : wp.completed ? 1 : 0;
+      if (wp.completed || ratio >= 0.95) {
+        await removeOfflineDownload(d);
+        onRemoved?.(d.id);
+        removedCount++;
+      }
+    } catch {
+      // ignore individual row errors
+    }
+  }
+  return removedCount;
+}
