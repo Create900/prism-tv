@@ -1,4 +1,4 @@
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { create } from 'zustand';
 import {
   DownloadItem,
@@ -132,10 +132,12 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
           getPref('liveFormat', 'ts'),
           getPref('userAgent', 'VLC/3.0.20 LibVLC'),
           getPref('openSubtitlesApiKey', ''),
-          AccessibilityInfo.isReduceTransparencyEnabled().catch(() => false),
+          Platform.OS === 'ios' && typeof AccessibilityInfo.isReduceTransparencyEnabled === 'function'
+            ? AccessibilityInfo.isReduceTransparencyEnabled().catch(() => false)
+            : Promise.resolve(false),
         ]);
 
-      if (!reduceTransparencySubscribed) {
+      if (!reduceTransparencySubscribed && Platform.OS === 'ios') {
         reduceTransparencySubscribed = true;
         AccessibilityInfo.addEventListener('reduceTransparencyChanged', (val) => {
           set({ reduceTransparency: val });
