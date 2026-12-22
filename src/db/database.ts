@@ -690,6 +690,27 @@ export async function getWatchProgressForStream(streamId: string): Promise<Watch
   };
 }
 
+export async function getWatchProgressForSeries(
+  seriesId: string
+): Promise<Record<string, WatchProgress>> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<WatchProgressRow>(
+    'SELECT * FROM watch_progress WHERE stream_id LIKE ? ORDER BY updated_at DESC',
+    [`${seriesId}_ep_%`]
+  );
+  const out: Record<string, WatchProgress> = {};
+  for (const r of rows) {
+    out[r.stream_id] = {
+      streamId: r.stream_id,
+      positionSec: r.position_sec,
+      durationSec: r.duration_sec,
+      updatedAt: r.updated_at,
+      completed: r.completed === 1,
+    };
+  }
+  return out;
+}
+
 export async function listWatchProgress(): Promise<WatchProgress[]> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<WatchProgressRow>(
@@ -722,9 +743,14 @@ export async function getContinueWatchingStreams(opts: {
     limit,
   ];
   const rows = await db.getAllAsync<ContinueWatchingRow>(
-    `SELECT s.*, w.position_sec, w.duration_sec
+    `SELECT s.*, w.position_sec, w.duration_sec, MAX(w.updated_at) AS latest_updated_at
      FROM watch_progress w
-     INNER JOIN streams s ON s.id = w.stream_id
+     INNER JOIN streams s ON s.id = (
+       CASE WHEN instr(w.stream_id, '_ep_') > 0
+            THEN substr(w.stream_id, 1, instr(w.stream_id, '_ep_') - 1)
+            ELSE w.stream_id
+       END
+     )
      LEFT JOIN categories c ON c.id = s.category_id
      WHERE s.profile_id = ?
        AND w.completed = 0
@@ -732,7 +758,8 @@ export async function getContinueWatchingStreams(opts: {
        AND (c.is_hidden IS NULL OR c.is_hidden = 0)
        ${whereKind}
        ${lock.clause}
-     ORDER BY w.updated_at DESC
+     GROUP BY s.id
+     ORDER BY latest_updated_at DESC
      LIMIT ?`,
     params
   );

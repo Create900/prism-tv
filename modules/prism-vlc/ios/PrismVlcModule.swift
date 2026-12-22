@@ -27,6 +27,10 @@ public final class PrismVlcModule: Module {
         view.setMuted(muted)
       }
 
+      Prop("aspectRatio") { (view: PrismVlcView, mode: String) in
+        view.setAspectRatio(mode)
+      }
+
       Prop("deinterlaceYadif2x") { (view: PrismVlcView, enabled: Bool) in
         view.setDeinterlaceYadif2x(enabled)
       }

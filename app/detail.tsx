@@ -14,7 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { usePrismStore } from '@/store/usePrismStore';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
-import { getStreamById, getWatchProgressForStream } from '@/db/database';
+import { getStreamById, getWatchProgressForSeries, getWatchProgressForStream } from '@/db/database';
 import { fetchXtreamSeriesEpisodes, fetchXtreamVodInfo } from '@/providers/xtreamAdapter';
 import { startOfflineDownload } from '@/services/downloadManager';
 import { SeriesEpisode, StreamItem, VodDetailInfo, WatchProgress } from '@/types/iptv';
@@ -45,6 +45,7 @@ export default function DetailScreen() {
   const [episodes, setEpisodes] = useState<SeriesEpisode[]>([]);
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [progress, setProgress] = useState<WatchProgress | null>(null);
+  const [epProgressMap, setEpProgressMap] = useState<Record<string, WatchProgress>>({});
   const [loading, setLoading] = useState(true);
   const [epLoading, setEpLoading] = useState(false);
 
@@ -64,8 +65,12 @@ export default function DetailScreen() {
         } else if (stream.kind === 'series') {
           setEpLoading(true);
           try {
-            const eps = await fetchXtreamSeriesEpisodes(activeProfile, stream.remoteId);
+            const [eps, epProg] = await Promise.all([
+              fetchXtreamSeriesEpisodes(activeProfile, stream.remoteId),
+              getWatchProgressForSeries(stream.id),
+            ]);
             setEpisodes(eps);
+            setEpProgressMap(epProg);
             if (eps.length > 0) setSelectedSeason(eps[0].seasonNum);
           } catch {
             setEpisodes([]);
@@ -134,8 +139,9 @@ export default function DetailScreen() {
   };
 
   const playEpisode = (ep: SeriesEpisode) => {
+    const epId = `${item.id}_ep_${ep.id}`;
     const epStream: StreamItem = {
-      id: `${item.id}_ep_${ep.id}`,
+      id: epId,
       profileId: item.profileId,
       categoryId: item.categoryId,
       kind: 'series',
@@ -147,7 +153,11 @@ export default function DetailScreen() {
       epgNow: ep.title,
       engineHint: ep.containerExt === 'mkv' || ep.containerExt === 'avi' ? 'VLCKit' : 'AVPlayer',
     };
-    setNowPlaying(epStream, { episodeQueue: episodes });
+    const epWp = epProgressMap[epId];
+    setNowPlaying(epStream, {
+      episodeQueue: episodes,
+      seekSec: epWp && !epWp.completed && epWp.positionSec > 15 ? epWp.positionSec : 0,
+    });
     router.replace('/player');
   };
 
@@ -252,7 +262,15 @@ export default function DetailScreen() {
                           <View style={{ flex: 1 }}>
                             <Text style={styles.epTitle} numberOfLines={1}>{ep.title}</Text>
                             <Text style={styles.epSub} numberOfLines={1}>
-                              {[ep.durationLabel, ep.containerExt?.toUpperCase()].filter(Boolean).join(' · ')}
+                              {[
+                                ep.durationLabel,
+                                ep.containerExt?.toUpperCase(),
+                                epProgressMap[`${item.id}_ep_${ep.id}`]?.positionSec
+                                  ? `${fmtTime(epProgressMap[`${item.id}_ep_${ep.id}`].positionSec)} izlendi`
+                                  : undefined,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </Text>
                           </View>
                         </Pressable>

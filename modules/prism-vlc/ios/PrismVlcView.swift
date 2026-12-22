@@ -20,6 +20,7 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
   private var smoothMotionMode: String = "smooth60"
   private var isPausedState: Bool = false
   private var isMutedState: Bool = false
+  private var aspectRatioMode: String = "contain"
   private var wasPlayingBeforeInterruption: Bool = false
   private var pendingSubtitleUri: String?
   private var pendingSubtitleDelayMs: Int = 0
@@ -53,6 +54,9 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
   public override func layoutSubviews() {
     super.layoutSubviews()
     drawableView.frame = bounds
+    if aspectRatioMode == "fill" {
+      applyAspectRatio()
+    }
   }
 
   public override func removeFromSuperview() {
@@ -132,6 +136,39 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
   func setMuted(_ muted: Bool) {
     isMutedState = muted
     player?.audio?.isMuted = muted
+  }
+
+  func setAspectRatio(_ mode: String) {
+    aspectRatioMode = mode
+    applyAspectRatio()
+  }
+
+  private func applyAspectRatio() {
+    guard let p = player else { return }
+    switch aspectRatioMode {
+    case "16:9":
+      p.videoCropGeometry = nil
+      if let ptr = ("16:9" as NSString).utf8String {
+        p.videoAspectRatio = UnsafeMutablePointer(mutating: ptr)
+      }
+    case "4:3":
+      p.videoCropGeometry = nil
+      if let ptr = ("4:3" as NSString).utf8String {
+        p.videoAspectRatio = UnsafeMutablePointer(mutating: ptr)
+      }
+    case "fill":
+      p.videoAspectRatio = nil
+      let w = Int(bounds.width.rounded())
+      let h = Int(bounds.height.rounded())
+      if w > 0 && h > 0, let ptr = ("\(w):\(h)" as NSString).utf8String {
+        p.videoCropGeometry = UnsafeMutablePointer(mutating: ptr)
+      } else {
+        p.videoCropGeometry = nil
+      }
+    default:
+      p.videoAspectRatio = nil
+      p.videoCropGeometry = nil
+    }
   }
 
   func setExternalSubtitle(_ uri: String?) {
@@ -361,6 +398,7 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
         p.currentVideoSubTitleDelay = pendingSubtitleDelayMs * 1000
       }
       p.audio?.isMuted = isMutedState
+      applyAspectRatio()
       applyPendingSubtitle()
       emitTracksIfReady()
     case .error:
@@ -377,6 +415,9 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
 
     let currentSec = Double(p.time.intValue) / 1000.0
     let durationSec = Double(p.media?.length.intValue ?? 0) / 1000.0
+    if p.audio?.isMuted != isMutedState {
+      p.audio?.isMuted = isMutedState
+    }
     onProgress([
       "currentTime": max(0, currentSec),
       "duration": max(0, durationSec)

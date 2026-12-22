@@ -153,16 +153,31 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   bumpCatalogVersion: () => set((s) => ({ catalogVersion: s.catalogVersion + 1 })),
 
   setNowPlaying: (item, opts) =>
-    set((s) => ({
-      nowPlaying: item,
-      activePlaylist: opts?.playlist ?? s.activePlaylist,
-      activeEpisodeQueue: opts?.episodeQueue ?? s.activeEpisodeQueue,
-      resumeSeekSec: opts?.seekSec ?? 0,
-      activeEngine: item ? selectInitialEngine(item) : 'VLCKit',
-      isPlaying: Boolean(item),
-      externalSubtitleUri: null,
-      subtitleDelayMs: 0,
-    })),
+    set((s) => {
+      if (!item) {
+        return {
+          nowPlaying: null,
+          activePlaylist: [],
+          activeEpisodeQueue: [],
+          resumeSeekSec: 0,
+          activeEngine: 'VLCKit',
+          isPlaying: false,
+          externalSubtitleUri: null,
+          subtitleDelayMs: 0,
+        };
+      }
+      return {
+        nowPlaying: item,
+        activePlaylist:
+          opts?.playlist ?? (item.kind === 'live' && !opts?.episodeQueue ? s.activePlaylist : []),
+        activeEpisodeQueue: opts?.episodeQueue ?? [],
+        resumeSeekSec: opts?.seekSec ?? 0,
+        activeEngine: selectInitialEngine(item),
+        isPlaying: true,
+        externalSubtitleUri: null,
+        subtitleDelayMs: 0,
+      };
+    }),
 
   setActiveEngine: (engine) => set({ activeEngine: engine }),
   setIsPlaying: (playing) => set({ isPlaying: playing }),
