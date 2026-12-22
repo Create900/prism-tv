@@ -40,6 +40,7 @@ public final class PrismVlcView: ExpoView {
 
   private var deinterlaceYadif2x: Bool = false
   private var smoothMotionMode: String = "smooth60"
+  private var networkCachingMs: Int = 4000
   private var isPausedState: Bool = false
   private var isMutedState: Bool = false
   private var aspectRatioMode: String = "contain"
@@ -150,6 +151,16 @@ public final class PrismVlcView: ExpoView {
 
   func setSmoothMotionMode(_ mode: String) {
     smoothMotionMode = mode
+  }
+
+  func setNetworkCachingMs(_ ms: Int) {
+    let clamped = max(1000, min(10000, ms))
+    if clamped != networkCachingMs {
+      networkCachingMs = clamped
+      if !pendingSourceUrl.isEmpty {
+        needsPlaybackRestart = true
+      }
+    }
   }
 
   func setPaused(_ paused: Bool) {
@@ -338,11 +349,13 @@ public final class PrismVlcView: ExpoView {
     configureAudioSession()
 
     let resolvedUa = currentHttpHeaders["User-Agent"] ?? currentHttpHeaders["X-User-Agent"] ?? currentUserAgent
+    let cachingMs = max(1000, min(10000, networkCachingMs))
     var options: [String] = [
-      "--network-caching=1500",
-      "--live-caching=1000",
-      "--file-caching=1500",
+      "--network-caching=\(cachingMs)",
+      "--live-caching=\(cachingMs)",
+      "--file-caching=\(cachingMs)",
       "--http-reconnect",
+      "--http-continuous",
       "--avcodec-hw=any",
       "--http-user-agent=\(resolvedUa)",
       "--subsdec-encoding=Windows-1254",
@@ -371,6 +384,10 @@ public final class PrismVlcView: ExpoView {
     vlcPlayer.drawable = drawableView
 
     let media = VLCMedia(url: mediaURL)
+    media.addOption(":network-caching=\(cachingMs)")
+    media.addOption(":live-caching=\(cachingMs)")
+    media.addOption(":http-reconnect")
+    media.addOption(":http-continuous")
     media.addOption(":http-user-agent=\(resolvedUa)")
     media.addOption(":subsdec-encoding=Windows-1254")
     media.addOption(":subsdec-autodetect-utf8")
@@ -445,7 +462,14 @@ public final class PrismVlcView: ExpoView {
 
   fileprivate func handlePlayerTimeChanged() {
     let now = Date().timeIntervalSince1970
-    guard now - lastProgressEmit >= 0.45, let p = player else { return }
+    guard let p = player else { return }
+
+    if !hasEmittedLoad {
+      hasEmittedLoad = true
+      onLoad(["engine": "VLCKit", "yadif2x": deinterlaceYadif2x])
+    }
+
+    guard now - lastProgressEmit >= 0.45 else { return }
     lastProgressEmit = now
 
     let currentSec = Double(p.time.intValue) / 1000.0

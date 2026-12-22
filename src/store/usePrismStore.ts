@@ -46,6 +46,7 @@ interface PrismStore {
   // Motion / 60 FPS & Network Preferences
   yadif2xEnabled: boolean;
   smoothMotionMode: SmoothMotionMode;
+  networkCachingMs: number;
   liveFormat: LiveStreamFormat;
   userAgent: string;
   openSubtitlesApiKey: string;
@@ -69,6 +70,7 @@ interface PrismStore {
   setSubtitleDelayMs: (ms: number) => void;
   toggleYadif2x: () => void;
   setSmoothMotionMode: (mode: SmoothMotionMode) => void;
+  setNetworkCachingMs: (ms: number) => void;
   setUiAnimationMode: (mode: UiAnimationMode) => void;
   setLiveFormat: (fmt: LiveStreamFormat) => void;
   setUserAgent: (ua: string) => void;
@@ -111,6 +113,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
 
   yadif2xEnabled: false,
   smoothMotionMode: 'smooth60',
+  networkCachingMs: 4000,
   liveFormat: 'ts',
   userAgent: 'VLC/3.0.20 LibVLC',
   openSubtitlesApiKey: '',
@@ -120,7 +123,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   hydrate: async () => {
     try {
       await recoverInterruptedDownloads();
-      const [profiles, favs, dls, savedActiveId, yadif, motion, uiAnim, fmt, ua, osKey, reduceTrans] =
+      const [profiles, favs, dls, savedActiveId, yadif, motion, cachingStr, uiAnim, fmt, ua, osKey, reduceTrans] =
         await Promise.all([
           listProfiles(),
           listFavoriteIds(),
@@ -128,6 +131,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
           getPref('activeProfileId', ''),
           getPref('yadif2xEnabled', '0'),
           getPref('smoothMotionMode', 'smooth60'),
+          getPref('networkCachingMs', '4000'),
           getPref('uiAnimationMode', 'subtle'),
           getPref('liveFormat', 'ts'),
           getPref('userAgent', 'VLC/3.0.20 LibVLC'),
@@ -159,6 +163,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
         downloads: dls,
         yadif2xEnabled: yadif === '1',
         smoothMotionMode: (motion as SmoothMotionMode) || 'smooth60',
+        networkCachingMs: Number(cachingStr) || 4000,
         uiAnimationMode: resolvedUiAnim,
         liveFormat: (fmt as LiveStreamFormat) || 'ts',
         userAgent: ua || 'VLC/3.0.20 LibVLC',
@@ -227,6 +232,11 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   setSmoothMotionMode: (mode) => {
     set({ smoothMotionMode: mode });
     setPref('smoothMotionMode', mode).catch(() => {});
+  },
+
+  setNetworkCachingMs: (ms) => {
+    set({ networkCachingMs: ms });
+    setPref('networkCachingMs', String(ms)).catch(() => {});
   },
 
   setUiAnimationMode: (mode) => {

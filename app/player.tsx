@@ -75,6 +75,7 @@ export default function PlayerScreen() {
     isPlaying,
     yadif2xEnabled,
     smoothMotionMode,
+    networkCachingMs,
     userAgent,
     openSubtitlesApiKey,
     externalSubtitleUri,
@@ -238,6 +239,9 @@ export default function PlayerScreen() {
 
   useEventListener(avPlayer, 'timeUpdate', ({ currentTime }) => {
     if (activeEngine !== 'AVPlayer' || !nowPlaying) return;
+    if (currentTime > 0 || currentTime !== progressRef.current.currentTime) {
+      setIsBuffering(false);
+    }
     const dur = Number.isFinite(avPlayer.duration) ? avPlayer.duration : 0;
     progressRef.current = { currentTime, duration: dur };
     setProgressState({ currentTime, duration: dur });
@@ -315,6 +319,13 @@ export default function PlayerScreen() {
     const timer = setTimeout(() => setHudVisible(false), 4500);
     return () => clearTimeout(timer);
   }, [hudVisible, isPlaying, drawerOpen, nowPlaying?.id]);
+
+  // Safety watchdog: never let buffering spinner stay stuck once playback is active
+  useEffect(() => {
+    if (!isBuffering || !isPlaying || !nowPlaying) return;
+    const watchdog = setTimeout(() => setIsBuffering(false), 6000);
+    return () => clearTimeout(watchdog);
+  }, [isBuffering, isPlaying, nowPlaying?.id]);
 
   const handleEngineFallback = () => {
     if (progressRef.current.currentTime > 3) {
@@ -466,6 +477,7 @@ export default function PlayerScreen() {
           httpHeaders={sourceHeaders}
           deinterlaceYadif2x={yadif2xEnabled}
           smoothMotionMode={smoothMotionMode}
+          networkCachingMs={networkCachingMs}
           audioTrackIndex={audioIdx}
           subtitleTrackIndex={subIdx}
           externalSubtitleUri={externalSubtitleUri ?? undefined}
@@ -478,6 +490,9 @@ export default function PlayerScreen() {
           onProgress={(e) => {
             const ct = e.nativeEvent.currentTime;
             const dur = e.nativeEvent.duration;
+            if (ct > 0 || ct !== progressRef.current.currentTime) {
+              setIsBuffering(false);
+            }
             progressRef.current = { currentTime: ct, duration: dur };
             setProgressState({ currentTime: ct, duration: dur });
           }}
@@ -512,8 +527,9 @@ export default function PlayerScreen() {
           style={[
             styles.hudLayer,
             {
-              paddingTop: Math.max(insets.top + 8, 20),
-              paddingBottom: Math.max(insets.bottom + 12, 24),
+              paddingTop: Math.max(insets.top + 8, 16),
+              paddingBottom: Math.max(insets.bottom + 10, 18),
+              paddingHorizontal: Math.max(insets.left, insets.right, 22),
             },
           ]}
           pointerEvents="box-none"
@@ -934,26 +950,25 @@ const styles = StyleSheet.create({
   },
   hudLayer: {
     ...StyleSheet.absoluteFillObject,
-    paddingHorizontal: 16,
     justifyContent: 'space-between',
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 8,
   },
   topLeft: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     minWidth: 0,
   },
   circleGlassBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -962,12 +977,12 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   playerTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '600',
     color: '#FFFFFF',
   },
   playerSub: {
-    fontSize: 12,
+    fontSize: 11,
     color: PRISM_COLORS.textSecondary,
     fontVariant: ['tabular-nums'],
   },
@@ -977,19 +992,19 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   fpsPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
     borderRadius: 9999,
   },
   fpsText: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
   topCapsule: {
     borderRadius: 9999,
-    padding: 4,
+    padding: 3,
   },
   topCapsuleRow: {
     flexDirection: 'row',
@@ -997,9 +1012,9 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   capsuleIconBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1007,26 +1022,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 28,
+    gap: 22,
   },
   seekCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     alignItems: 'center',
     justifyContent: 'center',
   },
   bottomConsole: {
-    borderRadius: 20,
-    padding: 16,
-    gap: 12,
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
+    borderRadius: 18,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    gap: 8,
   },
   scrubberSection: {
     gap: 6,

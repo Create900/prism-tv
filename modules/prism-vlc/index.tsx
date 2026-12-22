@@ -21,6 +21,7 @@ export interface PrismVlcViewProps extends ViewProps {
   subtitleDelayMs?: number;
   audioTrackIndex?: number;
   subtitleTrackIndex?: number;
+  networkCachingMs?: number;
   onLoad?: (event: { nativeEvent: { engine: string; yadif2x: boolean } }) => void;
   onError?: (event: { nativeEvent: { message: string } }) => void;
   onProgress?: (event: { nativeEvent: { currentTime: number; duration: number } }) => void;

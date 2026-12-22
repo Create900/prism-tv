@@ -33,6 +33,12 @@ const MOTION_OPTIONS: Array<{ key: SmoothMotionMode; label: string }> = [
   { key: 'cinema120', label: '120Hz' },
 ];
 
+const BUFFER_OPTIONS: Array<{ ms: number; shortLabel: string; label: string }> = [
+  { ms: 1500, shortLabel: '1.5 sn', label: 'Hızlı (1.5 sn)' },
+  { ms: 4000, shortLabel: '4 sn', label: 'Dengeli (4 sn)' },
+  { ms: 7000, shortLabel: '7 sn', label: 'Maksimum (7 sn)' },
+];
+
 const USER_AGENTS = [
   'VLC/3.0.20 LibVLC',
   'IPTVSmartersPlayer/4.0',
@@ -65,12 +71,14 @@ export default function SettingsScreen() {
     favorites,
     yadif2xEnabled,
     smoothMotionMode,
+    networkCachingMs,
     uiAnimationMode,
     liveFormat,
     userAgent,
     openSubtitlesApiKey,
     toggleYadif2x,
     setSmoothMotionMode,
+    setNetworkCachingMs,
     setUiAnimationMode,
     setLiveFormat,
     setUserAgent,
@@ -85,7 +93,7 @@ export default function SettingsScreen() {
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
   const [expandedPanel, setExpandedPanel] = useState<
-    null | 'account' | 'engine' | 'format' | 'backup' | 'categories'
+    null | 'account' | 'engine' | 'format' | 'buffer' | 'backup' | 'categories'
   >(null);
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
@@ -190,6 +198,8 @@ export default function SettingsScreen() {
 
   const motionLabel =
     MOTION_OPTIONS.find((m) => m.key === smoothMotionMode)?.label ?? '60 FPS';
+  const bufferLabel =
+    BUFFER_OPTIONS.find((b) => b.ms === networkCachingMs)?.shortLabel ?? '4 sn';
   const animEnabled = uiAnimationMode !== 'off';
 
   return (
@@ -356,6 +366,38 @@ export default function SettingsScreen() {
                 })}
               </View>
             </ScrollView>
+          </View>
+        ) : null}
+
+        <PrismPressable style={[styles.row, styles.rowBorder]} onPress={() => togglePanel('buffer')}>
+          <View style={styles.rowLeft}>
+            <SettingsBadge icon="externaldrive.fill" bg={PRISM_COLORS.iosBlue} />
+            <Text style={styles.rowLabel}>Akış Tamponu (Donma Önleyici)</Text>
+          </View>
+          <View style={styles.rowRight}>
+            <Text style={styles.rowValue}>{bufferLabel}</Text>
+            <PrismIcon name="chevron.right" size={14} color={PRISM_COLORS.textSecondary} />
+          </View>
+        </PrismPressable>
+
+        {expandedPanel === 'buffer' ? (
+          <View style={styles.expandedArea}>
+            <View style={styles.chipRow}>
+              {BUFFER_OPTIONS.map((opt) => {
+                const active = networkCachingMs === opt.ms;
+                return (
+                  <PrismPressable
+                    key={opt.ms}
+                    style={[styles.miniChip, active && styles.miniChipActive]}
+                    onPress={() => setNetworkCachingMs(opt.ms)}
+                  >
+                    <Text style={[styles.miniChipText, active && { color: '#000000' }]}>
+                      {opt.label}
+                    </Text>
+                  </PrismPressable>
+                );
+              })}
+            </View>
           </View>
         ) : null}
 

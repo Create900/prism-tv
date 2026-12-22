@@ -59,6 +59,10 @@ public final class PrismVlcModule: Module {
         view.setSubtitleTrackIndex(index)
       }
 
+      Prop("networkCachingMs") { (view: PrismVlcView, ms: Int) in
+        view.setNetworkCachingMs(ms)
+      }
+
       OnViewDidUpdateProps { (view: PrismVlcView) in
         view.onPropsUpdated()
       }
