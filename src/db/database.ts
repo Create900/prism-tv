@@ -11,7 +11,7 @@ import {
   WatchProgress,
 } from '@/types/iptv';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 interface ProfileRow {
   id: string;
@@ -56,6 +56,7 @@ interface StreamRow {
   snapshot_uri: string | null;
   remote_id: string | null;
   catchup_days: number | null;
+  http_headers: string | null;
 }
 
 interface ContinueWatchingRow extends StreamRow {
@@ -167,7 +168,8 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
         duration_label TEXT,
         snapshot_uri TEXT,
         remote_id TEXT,
-        catchup_days INTEGER DEFAULT 0
+        catchup_days INTEGER DEFAULT 0,
+        http_headers TEXT
       );
 
       CREATE INDEX IF NOT EXISTS idx_streams_cat ON streams(profile_id, kind, category_id);
@@ -233,6 +235,13 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
            FROM streams`
         );
       });
+    }
+
+    if (currentVersion < 3) {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(streams)');
+      if (!cols.some((col) => col.name === 'http_headers')) {
+        await db.execAsync('ALTER TABLE streams ADD COLUMN http_headers TEXT;');
+      }
     }
 
     if (currentVersion < SCHEMA_VERSION) {
@@ -354,6 +363,10 @@ export async function saveCatalogBatch(
   categories: Category[],
   streams: StreamItem[]
 ): Promise<void> {
+  if (!Array.isArray(categories) || !Array.isArray(streams)) {
+    throw new Error('Geçersiz katalog verisi alındı.');
+  }
+
   const db = await getDatabase();
 
   // Preserve user's previously hidden/locked category flags
@@ -361,6 +374,13 @@ export async function saveCatalogBatch(
     'SELECT id, is_hidden, is_locked FROM categories WHERE profile_id = ?',
     [profileId]
   );
+  const existingCountRow = await db.getFirstAsync<{ cnt: number }>(
+    'SELECT COUNT(*) AS cnt FROM streams WHERE profile_id = ?',
+    [profileId]
+  );
+  if ((existingCountRow?.cnt ?? 0) > 0 && streams.length === 0) {
+    throw new Error('Sunucudan boş liste döndü; mevcut kütüphane silinmedi.');
+  }
   const flagMap = new Map<string, { isHidden: boolean; isLocked: boolean }>();
   for (const oc of oldCats) {
     flagMap.set(oc.id, { isHidden: oc.is_hidden === 1, isLocked: oc.is_locked === 1 });
@@ -400,7 +420,7 @@ export async function saveCatalogBatch(
     for (let i = 0; i < streams.length; i += STREAM_CHUNK) {
       const slice = streams.slice(i, i + STREAM_CHUNK);
       const placeholders = slice
-        .map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .join(',');
       const params: SQLite.SQLiteBindValue[] = [];
       for (const s of slice) {
@@ -423,12 +443,13 @@ export async function saveCatalogBatch(
           s.durationLabel ?? null,
           s.snapshotUri ?? null,
           s.remoteId ?? null,
-          s.catchupDays ?? 0
+          s.catchupDays ?? 0,
+          s.httpHeaders ? JSON.stringify(s.httpHeaders) : null
         );
       }
       await db.runAsync(
         `INSERT OR REPLACE INTO streams
-         (id, profile_id, category_id, kind, name, stream_url, logo_url, backdrop_url, epg_channel_id, epg_now, container_ext, rating, year, plot, genre, duration_label, snapshot_uri, remote_id, catchup_days)
+         (id, profile_id, category_id, kind, name, stream_url, logo_url, backdrop_url, epg_channel_id, epg_now, container_ext, rating, year, plot, genre, duration_label, snapshot_uri, remote_id, catchup_days, http_headers)
          VALUES ${placeholders}`,
         params
       );
@@ -828,5 +849,16 @@ function mapStreamRow(r: StreamRow): StreamItem {
     snapshotUri: r.snapshot_uri ?? undefined,
     remoteId: r.remote_id ?? undefined,
     catchupDays: r.catchup_days ?? 0,
+    httpHeaders: parseHttpHeaders(r.http_headers),
   };
+}
+
+function parseHttpHeaders(raw: string | null): Record<string, string> | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : undefined;
+  } catch {
+    return undefined;
+  }
 }

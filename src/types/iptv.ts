@@ -64,6 +64,7 @@ export interface StreamItem {
   specs?: string[];
   remoteId?: string;
   catchupDays?: number;
+  httpHeaders?: Record<string, string>;
 }
 
 export interface SeriesEpisode {

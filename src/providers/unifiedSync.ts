@@ -47,7 +47,9 @@ export async function syncUnifiedProvider(
     const res = await syncStalkerProvider(profile);
     categories = res.categories;
     streams = res.streams;
-    liveCount = streams.length;
+    liveCount = res.liveCount;
+    movieCount = res.movieCount;
+    seriesCount = res.seriesCount;
   }
 
   onProgress?.(`${streams.length.toLocaleString('tr-TR')} içerik SQLite'a indeksleniyor...`, 0.72);

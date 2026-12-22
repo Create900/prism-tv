@@ -21,7 +21,8 @@ import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
 import { Category, Profile, ProviderType, XtreamAccountInfo } from '@/types/iptv';
 import { syncUnifiedProvider } from '@/providers/unifiedSync';
-import { parseM3uPlaylist } from '@/providers/m3uAdapter';
+import { parseM3uFile } from '@/providers/m3uAdapter';
+import { validateMacAddress } from '@/providers/stalkerAdapter';
 import { bulkSetCategoriesHidden, saveCatalogBatch, setPref, updateCategoryFlags, upsertProfile } from '@/db/database';
 
 const USER_AGENTS = [
@@ -70,11 +71,13 @@ export default function OnboardingScreen() {
       setBusy(true);
       setProgressLabel('M3U dosyası okunuyor...');
       setProgressPct(0.3);
-      const raw = await FileSystem.readAsStringAsync(asset.uri, {
-        encoding: FileSystem.EncodingType.UTF8,
-      });
       const profileId = `p-${Date.now()}`;
-      const parsed = parseM3uPlaylist(profileId, raw);
+      const playlistDir = `${FileSystem.documentDirectory}playlists`;
+      await FileSystem.makeDirectoryAsync(playlistDir, { intermediates: true });
+      const persistentUri = `${playlistDir}/${profileId}.m3u`;
+      await FileSystem.copyAsync({ from: asset.uri, to: persistentUri });
+
+      const parsed = await parseM3uFile(profileId, persistentUri);
       const live = parsed.streams.filter((s) => s.kind === 'live').length;
       const movie = parsed.streams.filter((s) => s.kind === 'movie').length;
       const series = parsed.streams.filter((s) => s.kind === 'series').length;
@@ -86,7 +89,7 @@ export default function OnboardingScreen() {
         id: profileId,
         name: name.trim() || asset.name.replace(/\.m3u8?$/i, ''),
         type: 'm3u',
-        serverUrl: asset.name,
+        serverUrl: persistentUri,
         userAgent,
         active: true,
         lastSyncedAt: new Date().toISOString(),
@@ -113,6 +116,15 @@ export default function OnboardingScreen() {
       Alert.alert('Eksik Bilgi', 'Xtream kullanıcı adı ve şifresini girin.');
       return;
     }
+    let normalizedMac: string | undefined;
+    if (ptype === 'stalker') {
+      try {
+        normalizedMac = validateMacAddress(macAddress);
+      } catch (err: unknown) {
+        Alert.alert('Geçersiz MAC Adresi', err instanceof Error ? err.message : 'MAC adresi hatalı.');
+        return;
+      }
+    }
 
     const profile: Profile = {
       id: `p-${Date.now()}`,
@@ -123,7 +135,7 @@ export default function OnboardingScreen() {
       active: true,
       username: username.trim() || undefined,
       password: password.trim() || undefined,
-      macAddress: macAddress.trim() || undefined,
+      macAddress: normalizedMac,
     };
 
     setBusy(true);

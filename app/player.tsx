@@ -17,6 +17,7 @@ import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { usePrismStore } from '@/store/usePrismStore';
 import { getFallbackEngine } from '@/services/streamRouter';
 import { saveWatchProgress } from '@/db/database';
+import { resolveStalkerPlayback } from '@/providers/stalkerAdapter';
 import { downloadSubtitleToCache, searchOpenSubtitles } from '@/services/openSubtitles';
 import { OpenSubtitleResult } from '@/types/iptv';
 
@@ -31,6 +32,8 @@ export default function PlayerScreen() {
   const {
     nowPlaying,
     activePlaylist,
+    profiles,
+    activeProfileId,
     resumeSeekSec,
     activeEngine,
     isPlaying,
@@ -48,6 +51,13 @@ export default function PlayerScreen() {
     setSubtitleDelayMs,
   } = usePrismStore();
 
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
+  const [resolvedStalker, setResolvedStalker] = useState<{
+    streamId: string;
+    url: string;
+    headers: Record<string, string>;
+  } | null>(null);
+
   const [hudVisible, setHudVisible] = useState(true);
   const [locked, setLocked] = useState(false);
   const [zappingOpen, setZappingOpen] = useState(false);
@@ -59,10 +69,53 @@ export default function PlayerScreen() {
   const [subResults, setSubResults] = useState<OpenSubtitleResult[]>([]);
   const [subLoading, setSubLoading] = useState(false);
 
-  const sourceUrl = nowPlaying?.streamUrl || '';
+  const isStalkerStream = Boolean(
+    nowPlaying && (activeProfile?.type === 'stalker' || nowPlaying.id.includes('_stk_'))
+  );
+  const sourceUrl = isStalkerStream
+    ? resolvedStalker?.streamId === nowPlaying?.id
+      ? resolvedStalker?.url || ''
+      : ''
+    : nowPlaying?.streamUrl || '';
+  const sourceHeaders = isStalkerStream
+    ? resolvedStalker?.streamId === nowPlaying?.id
+      ? resolvedStalker?.headers
+      : undefined
+    : nowPlaying?.httpHeaders;
+
+  useEffect(() => {
+    if (!nowPlaying || !isStalkerStream || !activeProfile) {
+      setResolvedStalker(null);
+      return;
+    }
+    let cancelled = false;
+    setResolvedStalker(null);
+    resolveStalkerPlayback(activeProfile, nowPlaying.streamUrl, nowPlaying.kind)
+      .then((res) => {
+        if (!cancelled) {
+          setResolvedStalker({ streamId: nowPlaying.id, url: res.url, headers: res.headers });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          const msg = err instanceof Error ? err.message : 'Stalker akışı çözümlenemedi.';
+          Alert.alert('Stalker Oynatma Hatası', msg);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nowPlaying?.id, nowPlaying?.streamUrl, nowPlaying?.kind, isStalkerStream, activeProfile]);
+
+  const avPlayerSource =
+    activeEngine === 'AVPlayer' && sourceUrl
+      ? sourceHeaders
+        ? { uri: sourceUrl, headers: sourceHeaders }
+        : sourceUrl
+      : null;
 
   const avPlayer = useVideoPlayer(
-    activeEngine === 'AVPlayer' && sourceUrl ? sourceUrl : null,
+    avPlayerSource,
     (p) => {
       p.loop = false;
       if (resumeSeekSec > 10) {
@@ -188,8 +241,9 @@ export default function PlayerScreen() {
           ref={vlcRef}
           style={StyleSheet.absoluteFill}
           sourceUrl={sourceUrl}
-          userAgent={userAgent}
-          paused={!isPlaying}
+          userAgent={sourceHeaders?.['User-Agent'] || userAgent}
+          httpHeaders={sourceHeaders}
+          paused={!isPlaying || !sourceUrl}
           deinterlaceYadif2x={yadif2xEnabled}
           smoothMotion={smoothMotionMode !== 'off'}
           smoothMotionMode={smoothMotionMode}
