@@ -32,6 +32,9 @@ export type PrismSymbolName =
   | 'captions.bubble.fill'
   | 'speaker.wave.2'
   | 'speaker.wave.2.fill'
+  | 'speaker.slash'
+  | 'arrow.up.left.and.arrow.down.right'
+  | 'arrow.left.arrow.right'
   | 'aspectratio'
   | 'forward.end.fill'
   | 'gobackward.15'
@@ -79,6 +82,9 @@ const WEB_ICON_MAP: Record<PrismSymbolName, keyof typeof Ionicons.glyphMap> = {
   'captions.bubble.fill': 'chatbox-ellipses',
   'speaker.wave.2': 'volume-high-outline',
   'speaker.wave.2.fill': 'volume-high',
+  'speaker.slash': 'volume-mute-outline',
+  'arrow.up.left.and.arrow.down.right': 'expand-outline',
+  'arrow.left.arrow.right': 'swap-horizontal-outline',
   aspectratio: 'scan-outline',
   'forward.end.fill': 'play-skip-forward',
   'gobackward.15': 'play-back',

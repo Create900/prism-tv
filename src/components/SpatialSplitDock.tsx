@@ -115,7 +115,7 @@ export function SpatialSplitDock() {
         </LiquidGlassSurface>
       ) : null}
 
-      <LiquidGlassContainer spacing={0} style={styles.dockWrap}>
+      <LiquidGlassContainer spacing={8} style={styles.splitRow}>
         <LiquidGlassSurface
           style={styles.tabBarCapsule}
           tintColor="rgba(22, 22, 24, 0.70)"
@@ -141,7 +141,7 @@ export function SpatialSplitDock() {
                 >
                   <PrismIcon
                     name={active ? t.activeIcon : t.icon}
-                    size={20}
+                    size={19}
                     color={color}
                     weight={active ? 'semibold' : 'regular'}
                   />
@@ -156,6 +156,23 @@ export function SpatialSplitDock() {
             })}
           </View>
         </LiquidGlassSurface>
+
+        <PrismPressable
+          onPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            router.push('/search');
+          }}
+          accessibilityLabel="Evrensel Arama"
+          style={styles.searchBtnWrap}
+        >
+          <LiquidGlassSurface
+            style={styles.searchOrb}
+            tintColor="rgba(22, 22, 24, 0.70)"
+            interactive
+          >
+            <PrismIcon name="magnifyingglass" size={19} color="#FFFFFF" weight="semibold" />
+          </LiquidGlassSurface>
+        </PrismPressable>
       </LiquidGlassContainer>
     </View>
   );
@@ -226,12 +243,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dockWrap: {
+  splitRow: {
     width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   tabBarCapsule: {
+    flex: 1,
     borderRadius: 9999,
-    padding: 5,
+    padding: 4,
+  },
+  searchBtnWrap: {
+    flexShrink: 0,
+  },
+  searchOrb: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tabsRow: {
     flexDirection: 'row',

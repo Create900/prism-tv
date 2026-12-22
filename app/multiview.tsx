@@ -2,22 +2,23 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
-import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import * as Haptics from 'expo-haptics';
 import { PrismVlcView } from '../modules/prism-vlc';
+import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
 import { getStreamsPage } from '@/db/database';
-import { verifyXtreamAccount } from '@/providers/xtreamAdapter';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { StreamItem } from '@/types/iptv';
 
@@ -26,28 +27,24 @@ export default function MultiviewScreen() {
 
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [count, setCount] = useState<2 | 4>(4);
   const [allChannels, setAllChannels] = useState<StreamItem[]>([]);
   const [pickerSlot, setPickerSlot] = useState<number | null>(null);
-  const [maxConn, setMaxConn] = useState<number | null>(null);
 
   const {
-    profiles,
     activeProfileId,
     unlockedCategoryIds,
     multiviewIds,
     multiviewAudioIdx,
+    smoothMotionMode,
     userAgent,
     setMultiviewIds,
     setMultiviewAudioIdx,
     setNowPlaying,
   } = usePrismStore();
 
-  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
-
   useEffect(() => {
     if (Platform.OS !== 'web') {
-      ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
+      ScreenOrientation.unlockAsync().catch(() => {});
     }
     if (activeProfileId) {
       getStreamsPage({
@@ -60,17 +57,12 @@ export default function MultiviewScreen() {
         .then(setAllChannels)
         .catch(() => setAllChannels([]));
     }
-    if (activeProfile?.type === 'xtream') {
-      verifyXtreamAccount(activeProfile)
-        .then((info) => setMaxConn(info.maxConnections))
-        .catch(() => setMaxConn(null));
-    }
     return () => {
       if (Platform.OS !== 'web') {
         ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
       }
     };
-  }, [activeProfileId, unlockedCategoryIds, activeProfile]);
+  }, [activeProfileId, unlockedCategoryIds]);
 
   const pool = useMemo(() => {
     if (allChannels.length === 0) return [];
@@ -84,104 +76,187 @@ export default function MultiviewScreen() {
       if (selected.length >= 4) break;
       if (!selected.some((s) => s.id === ch.id)) selected.push(ch);
     }
-    return selected.slice(0, count);
-  }, [allChannels, multiviewIds, count]);
+    return selected.slice(0, 4);
+  }, [allChannels, multiviewIds]);
+
+  const activeChannel = pool[multiviewAudioIdx] ?? pool[0] ?? null;
+
+  const fpsLabel =
+    smoothMotionMode === 'cinema120'
+      ? '120Hz'
+      : smoothMotionMode === 'smooth60'
+        ? '60 FPS'
+        : 'Doğal';
+
+  const handleAssignSlot = (ch: StreamItem) => {
+    if (pickerSlot === null) return;
+    const nextIds = pool.map((p) => p.id);
+    nextIds[pickerSlot] = ch.id;
+    setMultiviewIds(nextIds);
+    setPickerSlot(null);
+  };
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 8 }]}>
+    <View
+      style={[
+        styles.screen,
+        {
+          paddingTop: Math.max(insets.top + 8, 20),
+          paddingBottom: Math.max(insets.bottom + 12, 24),
+        },
+      ]}
+    >
+      {/* Top Floating Liquid Glass Bar */}
       <View style={styles.topBar}>
-        <PrismPressable style={styles.orbBtn} onPress={() => router.back()}>
-          <Ionicons name="close" size={18} color="#FFFFFF" />
+        <PrismPressable onPress={() => router.back()} accessibilityLabel="Geri">
+          <LiquidGlassSurface style={styles.backBtn} interactive>
+            <PrismIcon name="chevron.left" size={18} color="#FFFFFF" weight="semibold" />
+          </LiquidGlassSurface>
         </PrismPressable>
 
-        <View style={styles.modeGroup}>
-          {([2, 4] as const).map((n) => (
-            <PrismPressable
-              key={n}
-              style={[styles.modePill, count === n && styles.modePillActive]}
-              onPress={() => setCount(n)}
-            >
-              <Text style={[styles.modeText, count === n && styles.modeTextActive]}>
-                {n}'lü ekran
-              </Text>
-            </PrismPressable>
-          ))}
-        </View>
+        <LiquidGlassSurface style={styles.titlePill}>
+          <View style={styles.titlePillInner}>
+            <View style={styles.liveDot} />
+            <Text style={styles.titlePillText}>Çoklu İzleme • 2x2</Text>
+          </View>
+        </LiquidGlassSurface>
 
-        {maxConn ? <Text style={styles.connText}>En fazla {maxConn} bağlantı</Text> : null}
+        <LiquidGlassSurface style={styles.fpsPill}>
+          <Text style={styles.fpsText}>{fpsLabel}</Text>
+        </LiquidGlassSurface>
       </View>
 
+      {/* 2x2 Live Broadcast Grid */}
       <View style={styles.grid}>
-        {pool.map((ch, idx) => {
-          const isAudio = multiviewAudioIdx === idx;
-          return (
-            <View
-              key={ch.id}
-              style={[
-                styles.cell,
-                count === 2 ? styles.cellHalf : styles.cellQuarter,
-                isAudio && styles.cellActive,
-              ]}
-            >
-              <PrismVlcView
-                style={StyleSheet.absoluteFill}
-                sourceUrl={ch.streamUrl}
-                userAgent={userAgent}
-                muted={!isAudio}
-              />
-              <Pressable style={StyleSheet.absoluteFill} onPress={() => setMultiviewAudioIdx(idx)} />
-              <View style={styles.cellFooter}>
-                <Text style={styles.cellTitle} numberOfLines={1}>
-                  {ch.name}
-                </Text>
-                <View style={styles.cellBtns}>
-                  <PrismPressable style={styles.cellMiniBtn} onPress={() => setPickerSlot(idx)}>
-                    <Ionicons name="swap-horizontal" size={13} color="#FFFFFF" />
-                  </PrismPressable>
-                  <PrismPressable
-                    style={styles.cellMiniBtn}
-                    onPress={() => {
-                      setNowPlaying(ch, { playlist: allChannels });
-                      router.replace('/player');
-                    }}
-                  >
-                    <Ionicons name="expand" size={13} color="#FFFFFF" />
-                  </PrismPressable>
+        {pool.length === 0 ? (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyText}>Canlı kanal bulunamadı.</Text>
+          </View>
+        ) : (
+          pool.map((ch, idx) => {
+            const isActive = multiviewAudioIdx === idx;
+            return (
+              <PrismPressable
+                key={ch.id}
+                style={[styles.tile, isActive && styles.tileActive]}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setMultiviewAudioIdx(idx);
+                }}
+                onLongPress={() => setPickerSlot(idx)}
+              >
+                <PrismVlcView
+                  style={StyleSheet.absoluteFill}
+                  sourceUrl={ch.streamUrl}
+                  userAgent={userAgent}
+                  muted={!isActive}
+                />
+                <LinearGradient
+                  colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0.12)', 'rgba(0,0,0,0.88)']}
+                  locations={[0, 0.45, 1]}
+                  style={StyleSheet.absoluteFill}
+                />
+
+                <View style={styles.tileTop}>
+                  <LiquidGlassSurface style={styles.channelBadge}>
+                    <Text style={styles.channelBadgeText} numberOfLines={1}>
+                      {ch.name}
+                    </Text>
+                  </LiquidGlassSurface>
+
+                  <View style={[styles.audioBadge, isActive && styles.audioBadgeActive]}>
+                    <PrismIcon
+                      name={isActive ? 'speaker.wave.2.fill' : 'speaker.slash'}
+                      size={13}
+                      color={isActive ? '#000000' : PRISM_COLORS.textSecondary}
+                    />
+                  </View>
                 </View>
-              </View>
-            </View>
-          );
-        })}
+
+                <View style={styles.tileBottom}>
+                  <Text style={styles.tileProgram} numberOfLines={1}>
+                    {ch.epgNow || ch.name}
+                  </Text>
+                  <Text style={styles.tileMeta} numberOfLines={1}>
+                    {isActive ? 'Ses Açık' : 'Sessiz'}
+                  </Text>
+                </View>
+              </PrismPressable>
+            );
+          })
+        )}
       </View>
 
-      <Modal visible={pickerSlot !== null} transparent animationType="fade">
+      {/* Bottom Floating Liquid Glass Control Pill */}
+      <LiquidGlassSurface style={styles.bottomDock} tintColor="rgba(22, 22, 24, 0.72)">
+        <View style={styles.bottomRow}>
+          <PrismPressable
+            style={styles.bottomBtn}
+            onPress={() => setPickerSlot(multiviewAudioIdx)}
+          >
+            <PrismIcon name="arrow.left.arrow.right" size={15} color="#FFFFFF" />
+            <Text style={styles.bottomLabel}>Kanal Değiştir</Text>
+          </PrismPressable>
+
+          <PrismPressable
+            style={[styles.bottomBtn, styles.bottomBtnActive]}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              if (pool.length > 0) {
+                setMultiviewAudioIdx((multiviewAudioIdx + 1) % pool.length);
+              }
+            }}
+          >
+            <PrismIcon name="speaker.wave.2.fill" size={15} color="#FFFFFF" />
+            <Text style={styles.bottomLabel}>Ses Odağı</Text>
+          </PrismPressable>
+
+          <PrismPressable
+            style={styles.bottomBtn}
+            onPress={() => {
+              if (!activeChannel) return;
+              setNowPlaying(activeChannel, { playlist: allChannels });
+              router.replace('/player');
+            }}
+          >
+            <PrismIcon name="arrow.up.left.and.arrow.down.right" size={15} color="#FFFFFF" />
+            <Text style={styles.bottomLabel}>Tam Ekran</Text>
+          </PrismPressable>
+        </View>
+      </LiquidGlassSurface>
+
+      {/* Channel Picker Modal */}
+      <Modal
+        visible={pickerSlot !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPickerSlot(null)}
+      >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <LiquidGlassSurface style={styles.modalCard} tintColor="rgba(22, 22, 24, 0.92)">
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Kanal seç</Text>
+              <Text style={styles.modalTitle}>
+                Kare {(pickerSlot ?? 0) + 1} İçin Kanal Seç
+              </Text>
               <PrismPressable onPress={() => setPickerSlot(null)}>
-                <Ionicons name="close" size={20} color="#FFFFFF" />
+                <PrismIcon name="xmark" size={18} color="#FFFFFF" />
               </PrismPressable>
             </View>
-            <ScrollView style={{ maxHeight: 340 }}>
+            <ScrollView style={styles.modalList}>
               {allChannels.map((ch) => (
                 <PrismPressable
                   key={ch.id}
-                  style={styles.pickRow}
-                  onPress={() => {
-                    if (pickerSlot !== null) {
-                      const next = [...pool.map((p) => p.id)];
-                      next[pickerSlot] = ch.id;
-                      setMultiviewIds(next);
-                    }
-                    setPickerSlot(null);
-                  }}
+                  style={styles.modalRow}
+                  onPress={() => handleAssignSlot(ch)}
                 >
-                  <Text style={styles.pickText}>{ch.name}</Text>
+                  <Text style={styles.modalRowText} numberOfLines={1}>
+                    {ch.name}
+                  </Text>
+                  <View style={styles.liveDot} />
                 </PrismPressable>
               ))}
             </ScrollView>
-          </View>
+          </LiquidGlassSurface>
         </View>
       </Modal>
     </View>
@@ -189,85 +264,199 @@ export default function MultiviewScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#000000', paddingHorizontal: 12, gap: 10 },
-  topBar: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  orbBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  screen: {
+    flex: 1,
+    backgroundColor: PRISM_COLORS.oledBlack,
+    paddingHorizontal: 14,
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  modeGroup: {
-    flexDirection: 'row',
-    gap: 4,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    padding: 3,
-    borderRadius: 18,
-  },
-  modePill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15 },
-  modePillActive: { backgroundColor: '#FFFFFF' },
-  modeText: { color: PRISM_COLORS.textSecondary, fontSize: 13, fontWeight: '500' },
-  modeTextActive: { color: '#000000', fontWeight: '600' },
-  connText: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 12,
-    marginLeft: 'auto',
-    fontVariant: ['tabular-nums'],
-  },
-  grid: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  cell: {
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderRadius: 12,
-    overflow: 'hidden',
-    justifyContent: 'flex-end',
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
-  },
-  cellHalf: { width: '100%', height: '48.5%' },
-  cellQuarter: { width: '48.8%', height: '48.5%' },
-  cellActive: { borderColor: '#FFFFFF', borderWidth: 1.5 },
-  cellFooter: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(17, 17, 19, 0.88)',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    gap: 8,
   },
-  cellTitle: { color: '#FFFFFF', fontSize: 12, fontWeight: '500', flex: 1 },
-  cellBtns: { flexDirection: 'row', gap: 6 },
-  cellMiniBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  titlePill: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 9999,
+  },
+  titlePillInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  liveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: PRISM_COLORS.liveRed,
+  },
+  titlePillText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  fpsPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 9999,
+  },
+  fpsText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'space-between',
+  },
+  tile: {
+    width: '48.6%',
+    aspectRatio: 4 / 5,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: PRISM_COLORS.surfaceCard,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    padding: 10,
+    justifyContent: 'space-between',
+  },
+  tileActive: {
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  tileTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  channelBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 9999,
+    maxWidth: '72%',
+  },
+  channelBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  audioBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(22, 22, 24, 0.72)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  audioBadgeActive: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  tileBottom: {
+    gap: 2,
+  },
+  tileProgram: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  tileMeta: {
+    color: 'rgba(255, 255, 255, 0.78)',
+    fontSize: 11,
+    fontVariant: ['tabular-nums'],
+  },
+  bottomDock: {
+    borderRadius: 9999,
+    padding: 5,
+  },
+  bottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  bottomBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: 9999,
+    borderWidth: 0.5,
+    borderColor: 'transparent',
+  },
+  bottomBtnActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  bottomLabel: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  emptyBox: {
+    width: '100%',
+    paddingVertical: 80,
+    alignItems: 'center',
+  },
+  emptyText: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 14,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.8)',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
     justifyContent: 'center',
-    padding: 20,
+    paddingHorizontal: 20,
   },
   modalCard: {
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderRadius: 16,
+    borderRadius: 20,
+    maxHeight: '70%',
     padding: 16,
-    gap: 10,
+    gap: 12,
   },
   modalHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
   },
-  modalTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '600' },
-  pickRow: {
+  modalTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  modalList: {
+    maxHeight: 360,
+  },
+  modalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: PRISM_COLORS.bentoBorder,
+    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
   },
-  pickText: { color: '#FFFFFF', fontSize: 15 },
+  modalRowText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    flex: 1,
+    paddingRight: 10,
+  },
 });
