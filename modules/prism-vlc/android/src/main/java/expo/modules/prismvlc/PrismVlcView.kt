@@ -20,6 +20,7 @@ import expo.modules.kotlin.views.ExpoView
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
 import java.io.FileOutputStream
@@ -56,6 +57,7 @@ class PrismVlcView(context: Context, appContext: AppContext) : ExpoView(context,
   private var pendingSubtitleTrackId: Int? = null
 
   private var hasEmittedLoad: Boolean = false
+  private var didApplyAspectOnFirstTime: Boolean = false
   private var lastReportedAudioCount: Int = 0
   private var lastReportedSubCount: Int = 0
   private var lastProgressEmitMs: Long = 0
@@ -94,7 +96,7 @@ class PrismVlcView(context: Context, appContext: AppContext) : ExpoView(context,
 
   override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
     super.onLayout(changed, l, t, r, b)
-    if (changed) {
+    if (changed || (width > 0 && height > 0)) {
       applyAspectRatio()
     }
   }
@@ -357,6 +359,7 @@ class PrismVlcView(context: Context, appContext: AppContext) : ExpoView(context,
   private fun startPlayback() {
     stopPlayer()
     hasEmittedLoad = false
+    didApplyAspectOnFirstTime = false
     lastReportedAudioCount = 0
     lastReportedSubCount = 0
     lastProgressEmitMs = 0
@@ -459,7 +462,7 @@ class PrismVlcView(context: Context, appContext: AppContext) : ExpoView(context,
     val player = mediaPlayer ?: return
     val uri = pendingSubtitleUri ?: return
     try {
-      player.addSlave(Media.Slave.Type.Subtitle, Uri.parse(uri), true)
+      player.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(uri), true)
       pendingSubtitleUri = null
     } catch (_: Exception) {
     }
@@ -507,6 +510,10 @@ class PrismVlcView(context: Context, appContext: AppContext) : ExpoView(context,
           hasEmittedLoad = true
           onLoad(mapOf("engine" to "LibVLC-Android", "yadif2x" to deinterlaceYadif2x))
         }
+        if (!didApplyAspectOnFirstTime) {
+          didApplyAspectOnFirstTime = true
+          applyAspectRatio()
+        }
         onBuffering(mapOf("isBuffering" to false, "buffering" to 100.0))
         if (pendingSubtitleDelayMs != 0) {
           player.setSpuDelay(pendingSubtitleDelayMs.toLong() * 1000L)
@@ -534,6 +541,10 @@ class PrismVlcView(context: Context, appContext: AppContext) : ExpoView(context,
         if (!hasEmittedLoad) {
           hasEmittedLoad = true
           onLoad(mapOf("engine" to "LibVLC-Android", "yadif2x" to deinterlaceYadif2x))
+        }
+        if (!didApplyAspectOnFirstTime) {
+          didApplyAspectOnFirstTime = true
+          applyAspectRatio()
         }
         if (now - lastProgressEmitMs < 450L) return
         lastProgressEmitMs = now
