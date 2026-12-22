@@ -14,11 +14,10 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { PrismPressable } from '@/components/PrismPressable';
 import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
-import { PRISM_CARD_STYLE, PRISM_COLORS, PRISM_CRYSTAL_FACET_BORDER } from '@/theme/prismTheme';
+import { BENTO_CARD_STYLE, PRISM_COLORS } from '@/theme/prismTheme';
 import { Category, SmoothMotionMode, UiAnimationMode } from '@/types/iptv';
 import {
   deleteProfileAndData,
@@ -39,8 +38,8 @@ const USER_AGENTS = [
 
 const MOTION_OPTIONS: Array<{ key: SmoothMotionMode; label: string }> = [
   { key: 'off', label: 'Doğal' },
-  { key: 'cinema120', label: 'Sinema 120Hz' },
-  { key: 'smooth60', label: 'Akıcı 60 FPS' },
+  { key: 'smooth60', label: '60 FPS' },
+  { key: 'cinema120', label: '120Hz' },
 ];
 
 const UI_ANIMATION_OPTIONS: Array<{ key: UiAnimationMode; label: string }> = [
@@ -129,33 +128,19 @@ export default function SettingsScreen() {
     ]);
   };
 
-  const handleToggleHidden = async (cat: Category) => {
-    const next = !cat.isHidden;
-    await updateCategoryFlags(cat.id, { isHidden: next });
-    setCats((prev) => prev.map((c) => (c.id === cat.id ? { ...c, isHidden: next } : c)));
-    bumpCatalogVersion();
-  };
-
-  const handleToggleLock = async (cat: Category) => {
-    const next = !cat.isLocked;
-    await updateCategoryFlags(cat.id, { isLocked: next });
-    setCats((prev) => prev.map((c) => (c.id === cat.id ? { ...c, isLocked: next } : c)));
-    bumpCatalogVersion();
-  };
-
-  const handleExport = async () => {
+  const handleExportBackup = async () => {
     try {
-      const [wp, flags] = await Promise.all([
-        listWatchProgress(),
+      const [flags, watchProgress] = await Promise.all([
         listCategoryFlagsForBackup(),
+        listWatchProgress(500),
       ]);
-      await exportPrismBackup({
-        activeProfileId: activeProfileId ?? undefined,
+      const file = await exportPrismBackup({
         profiles,
+        activeProfileId: activeProfileId ?? undefined,
         hiddenCategoryIds: flags.hiddenCategoryIds,
         lockedCategoryIds: flags.lockedCategoryIds,
         favorites,
-        watchProgress: wp,
+        watchProgress,
         preferences: {
           userAgent,
           yadif2xEnabled,
@@ -165,303 +150,655 @@ export default function SettingsScreen() {
           openSubtitlesApiKey,
         },
       });
+      Alert.alert('Yedek Oluşturuldu', `${file} dışa aktarıldı.`);
     } catch (e: any) {
-      Alert.alert('Yedekleme Hatası', e?.message || 'Dışa aktarılamadı.');
+      Alert.alert('Yedekleme Hatası', e?.message || 'Yedek alınamadı.');
     }
   };
 
-  const handleImport = async () => {
+  const handleImportBackup = async () => {
     try {
-      const restored = await importPrismBackup();
-      if (restored) {
-        await hydrate();
-        bumpCatalogVersion();
-        const favCount = Array.isArray(restored.favorites) ? restored.favorites.length : 0;
-        const wpCount = Array.isArray(restored.watchProgress) ? restored.watchProgress.length : 0;
-        Alert.alert(
-          'Geri Yüklendi',
-          `${restored.profiles.length} hesap, ${favCount} favori ve ${wpCount} izleme kaydı geri yüklendi. Kanal ve içerik listesini indirmek için senkronize etmek ister misiniz?`,
-          [
-            { text: 'Daha Sonra', style: 'cancel' },
-            {
-              text: 'Senkronize Et',
-              onPress: () => {
-                handleResync().catch(() => {});
-              },
-            },
-          ]
-        );
-      }
+      const payload = await importPrismBackup();
+      if (!payload) return;
+      const flags = await listCategoryFlagsForBackup();
+      const prog = await listWatchProgress(10);
+      await hydrate();
+      Alert.alert(
+        'Yedek Yüklendi',
+        `${payload.profiles.length} profil, ${flags.hiddenCategoryIds.length} gizli kategori, ${prog.length} izleme kaydı aktarıldı.`
+      );
     } catch (e: any) {
-      Alert.alert('Geri Yükleme Hatası', e?.message || 'Geçersiz dosya.');
+      Alert.alert('İçe Aktarma Hatası', e?.message || 'Dosya okunamadı.');
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.root, { paddingTop: Math.max(insets.top + 8, 18) }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
+    <View style={styles.root}>
       <SpatialBackdrop />
-      <View style={styles.header}>
-        <Text style={styles.title}>Ayarlar</Text>
-        <PrismPressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Ayarları kapat"
-        >
-          <LiquidGlassSurface style={styles.closeBtn} interactive>
-            <Ionicons name="close" size={20} color="#FFFFFF" />
-          </LiquidGlassSurface>
-        </PrismPressable>
-      </View>
-
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 48 + insets.bottom }}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Text style={styles.groupLabel}>IPTV HESAPLARI</Text>
-        <View style={styles.card}>
-          {profiles.map((p) => (
-            <View key={p.id} style={styles.row}>
-              <PrismPressable style={{ flex: 1 }} onPress={() => setActiveProfileId(p.id)}>
-                <Text style={styles.rowTitle}>{p.name}</Text>
-                <Text style={styles.rowSub}>
-                  {p.type.toUpperCase()} · {p.statsLabel || p.serverUrl}
-                </Text>
-              </PrismPressable>
-              {p.id === activeProfileId ? (
-                <Ionicons name="checkmark-circle" size={20} color="#30D158" />
-              ) : null}
-              <PrismPressable
-                onPress={() => handleDeleteProfile(p.id, p.name)}
-                style={{ padding: 6 }}
-                accessibilityRole="button"
-                accessibilityLabel={`${p.name} hesabını sil`}
-              >
-                <Ionicons name="trash-outline" size={18} color="#FF453A" />
-              </PrismPressable>
-            </View>
-          ))}
-          <PrismPressable style={styles.row} onPress={handleResync} disabled={syncing || !activeProfile}>
-            {syncing ? (
-              <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-                <ActivityIndicator color="#FFFFFF" size="small" />
-                <Text style={styles.rowTitle}>{syncMsg || 'Yenileniyor...'}</Text>
-              </View>
-            ) : (
-              <Text style={{ color: '#30D158', fontSize: 15, fontWeight: '700' }}>
-                Listeyi Şimdi Yenile
-              </Text>
-            )}
-          </PrismPressable>
-          <PrismPressable style={styles.row} onPress={() => router.push('/onboarding')}>
-            <Text style={{ color: '#0A84FF', fontSize: 15, fontWeight: '700' }}>
-              + Yeni IPTV Hesabı Ekle
-            </Text>
-          </PrismPressable>
-        </View>
-
-        <Text style={styles.groupLabel}>YAYIN FORMATI & 60 FPS</Text>
-        <View style={styles.card}>
-          <View style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}>
-            <Text style={styles.rowTitle}>Canlı Yayın Akış Formatı</Text>
-            <View style={styles.segRow}>
-              <PrismPressable
-                style={[styles.segBtn, liveFormat === 'ts' && styles.segBtnActive]}
-                onPress={() => setLiveFormat('ts')}
-              >
-                <Text style={[styles.segText, liveFormat === 'ts' && styles.segTextActive]}>
-                  MPEG-TS (VLCKit)
-                </Text>
-              </PrismPressable>
-              <PrismPressable
-                style={[styles.segBtn, liveFormat === 'm3u8' && styles.segBtnActive]}
-                onPress={() => setLiveFormat('m3u8')}
-              >
-                <Text style={[styles.segText, liveFormat === 'm3u8' && styles.segTextActive]}>
-                  HLS .m3u8 (AVPlayer)
-                </Text>
-              </PrismPressable>
-            </View>
-          </View>
-          <View style={styles.row}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            { paddingTop: insets.top + 14, paddingBottom: insets.bottom + 36 },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Header */}
+          <View style={styles.header}>
+            <PrismPressable style={styles.backOrb} onPress={() => router.back()}>
+              <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
+            </PrismPressable>
             <View style={{ flex: 1 }}>
-              <Text style={styles.rowTitle}>Yadif 2x (Spor 50/60 FPS)</Text>
-              <Text style={styles.rowSub}>Taramalı yayınları donanımsal 50/60 FPS yapar</Text>
+              <Text style={styles.kicker}>SİSTEM KONTROLÜ</Text>
+              <Text style={styles.title}>Ayarlar</Text>
             </View>
-            <Switch value={yadif2xEnabled} onValueChange={toggleYadif2x} trackColor={{ true: '#30D158' }} />
+            <PrismPressable
+              style={styles.addSourcePill}
+              onPress={() => router.push('/onboarding')}
+            >
+              <Ionicons name="add" size={16} color="#000000" />
+              <Text style={styles.addSourceText}>Kaynak</Text>
+            </PrismPressable>
           </View>
-          <View style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}>
-            <Text style={styles.rowTitle}>Dizi & Film Akıcı Hareket</Text>
-            <View style={styles.segRow}>
-              {MOTION_OPTIONS.map((opt) => (
-                <PrismPressable
-                  key={opt.key}
-                  style={[styles.segBtn, smoothMotionMode === opt.key && styles.segBtnActive]}
-                  onPress={() => setSmoothMotionMode(opt.key)}
-                >
-                  <Text style={[styles.segText, smoothMotionMode === opt.key && styles.segTextActive]}>
-                    {opt.label}
-                  </Text>
-                </PrismPressable>
-              ))}
-            </View>
-          </View>
-          <View style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}>
-            <View>
-              <Text style={styles.rowTitle}>Dokunma ve Geçiş Animasyonları</Text>
-              <Text style={styles.rowSub}>
-                Kart basma tepkisi, cam etkileşimi ve ekran geçişleri
-              </Text>
-            </View>
-            <View style={styles.segRow}>
-              {UI_ANIMATION_OPTIONS.map((opt) => (
-                <PrismPressable
-                  key={opt.key}
-                  style={[styles.segBtn, uiAnimationMode === opt.key && styles.segBtnActive]}
-                  onPress={() => setUiAnimationMode(opt.key)}
-                >
-                  <Text style={[styles.segText, uiAnimationMode === opt.key && styles.segTextActive]}>
-                    {opt.label}
-                  </Text>
-                </PrismPressable>
-              ))}
-            </View>
-          </View>
-        </View>
 
-        <Text style={styles.groupLabel}>KATEGORİ GİZLEME & FACE ID ({cats.length})</Text>
-        <View style={styles.card}>
-          {cats.map((cat) => (
-            <View key={cat.id} style={styles.row}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rowTitle} numberOfLines={1}>{cat.name}</Text>
-                <Text style={styles.rowSub}>
-                  {cat.kind === 'live' ? 'Canlı TV' : cat.kind === 'movie' ? 'Film' : 'Dizi'} · {cat.itemCount || 0} içerik
-                </Text>
+          {/* Aktif Hesap Vitrin Kartı */}
+          <View style={styles.accountShowcase}>
+            <View style={styles.accountTop}>
+              <View style={styles.statusPill}>
+                <View style={styles.onlineDot} />
+                <Text style={styles.statusText}>SUNUCU ÇEVRİMİÇİ</Text>
               </View>
-              <PrismPressable
-                style={styles.lockBtn}
-                onPress={() => handleToggleLock(cat)}
-                accessibilityRole="button"
-                accessibilityLabel={`${cat.name} kategorisini ${cat.isLocked ? 'kilidini aç' : 'kilitle'}`}
+              <Text style={styles.typeTag}>{(activeProfile?.type || 'XTREAM').toUpperCase()}</Text>
+            </View>
+
+            <Text style={styles.accountName}>{activeProfile?.name || 'Aktif Profil Yok'}</Text>
+            <Text style={styles.accountStats} numberOfLines={1}>
+              {activeProfile?.statsLabel || activeProfile?.serverUrl || 'Yeni kaynak ekleyin'}
+            </Text>
+
+            {/* Profil Değiştirici */}
+            {profiles.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.profileSwitcher}
               >
-                <Ionicons
-                  name={cat.isLocked ? 'lock-closed' : 'lock-open-outline'}
-                  size={15}
-                  color={cat.isLocked ? '#FFD60A' : 'rgba(255,255,255,0.45)'}
-                />
+                {profiles.map((p) => {
+                  const active = p.id === activeProfileId;
+                  return (
+                    <PrismPressable
+                      key={p.id}
+                      style={[styles.profileChip, active && styles.profileChipActive]}
+                      onPress={() => setActiveProfileId(p.id)}
+                      onLongPress={() => handleDeleteProfile(p.id, p.name)}
+                    >
+                      <Text style={[styles.profileChipText, active && styles.profileChipTextActive]}>
+                        {p.name}
+                      </Text>
+                    </PrismPressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            <View style={styles.accountActions}>
+              <PrismPressable
+                style={styles.syncBtn}
+                onPress={handleResync}
+                disabled={syncing || !activeProfile}
+              >
+                {syncing ? (
+                  <ActivityIndicator size="small" color="#000000" />
+                ) : (
+                  <Ionicons name="refresh" size={16} color="#000000" />
+                )}
+                <Text style={styles.syncBtnText}>
+                  {syncing ? syncMsg || 'Senkronize Ediliyor...' : 'Kataloğu Güncelle'}
+                </Text>
               </PrismPressable>
+
+              {activeProfile ? (
+                <PrismPressable
+                  style={styles.deleteBtn}
+                  onPress={() => handleDeleteProfile(activeProfile.id, activeProfile.name)}
+                >
+                  <Ionicons name="trash-outline" size={17} color="#FCA5A5" />
+                </PrismPressable>
+              ) : null}
+            </View>
+          </View>
+
+          {/* 1. Modüler Bento Kartı: Görünüm & Animasyon Seçici */}
+          <View style={styles.bentoCard}>
+            <View style={styles.cardHeader}>
+              <View style={styles.cardIconBox}>
+                <Ionicons name="sparkles-outline" size={18} color={PRISM_COLORS.titanium} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>Görünüm & Animasyon</Text>
+                <Text style={styles.cardSub}>Obsidian Bento geçiş ve hareket yoğunluğu</Text>
+              </View>
+            </View>
+
+            <View style={styles.segmentedRow}>
+              {UI_ANIMATION_OPTIONS.map((opt) => {
+                const active = uiAnimationMode === opt.key;
+                return (
+                  <PrismPressable
+                    key={opt.key}
+                    style={[styles.segBtn, active && styles.segBtnActive]}
+                    onPress={() => setUiAnimationMode(opt.key)}
+                  >
+                    <Text style={[styles.segText, active && styles.segTextActive]}>{opt.label}</Text>
+                  </PrismPressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* 2. Modüler Bento Kartı: Video Motoru & 60FPS/Format */}
+          <View style={styles.bentoCard}>
+            <View style={styles.cardHeader}>
+              <View style={styles.cardIconBox}>
+                <Ionicons name="videocam-outline" size={18} color={PRISM_COLORS.titanium} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>Video Motoru & 60FPS / Format</Text>
+                <Text style={styles.cardSub}>VLCKit akıcılık, deinterlace ve canlı yayın formatı</Text>
+              </View>
+            </View>
+
+            <Text style={styles.miniLabel}>KARE HIZI MODU</Text>
+            <View style={styles.segmentedRow}>
+              {MOTION_OPTIONS.map((opt) => {
+                const active = smoothMotionMode === opt.key;
+                return (
+                  <PrismPressable
+                    key={opt.key}
+                    style={[styles.segBtn, active && styles.segBtnActive]}
+                    onPress={() => setSmoothMotionMode(opt.key)}
+                  >
+                    <Text style={[styles.segText, active && styles.segTextActive]}>{opt.label}</Text>
+                  </PrismPressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.switchRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowTitle}>Yadif 2x Deinterlace</Text>
+                <Text style={styles.rowSub}>50i/60i uydu yayınlarını 50/60 FPS pürüzsüzleştirir</Text>
+              </View>
               <Switch
-                value={!cat.isHidden}
-                onValueChange={() => handleToggleHidden(cat)}
-                trackColor={{ true: '#30D158' }}
+                value={yadif2xEnabled}
+                onValueChange={toggleYadif2x}
+                trackColor={{ false: '#262933', true: PRISM_COLORS.titanium }}
+                thumbColor="#FFFFFF"
               />
             </View>
-          ))}
-        </View>
 
-        <Text style={styles.groupLabel}>USER-AGENT & OPENSUBTITLES</Text>
-        <View style={styles.card}>
-          <PrismPressable
-            style={styles.row}
-            onPress={() => {
-              const next = USER_AGENTS[(USER_AGENTS.indexOf(userAgent) + 1) % USER_AGENTS.length];
-              setUserAgent(next);
-            }}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={styles.rowTitle}>Özel User-Agent</Text>
-              <Text style={styles.rowSub}>{userAgent}</Text>
+            <Text style={styles.miniLabel}>CANLI YAYIN AKIŞ FORMATI</Text>
+            <View style={styles.segmentedRow}>
+              {(['ts', 'm3u8'] as const).map((fmt) => {
+                const active = liveFormat === fmt;
+                return (
+                  <PrismPressable
+                    key={fmt}
+                    style={[styles.segBtn, active && styles.segBtnActive]}
+                    onPress={() => setLiveFormat(fmt)}
+                  >
+                    <Text style={[styles.segText, active && styles.segTextActive]}>
+                      {fmt === 'ts' ? 'MPEG-TS (.ts)' : 'HLS (.m3u8)'}
+                    </Text>
+                  </PrismPressable>
+                );
+              })}
             </View>
-            <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.45)" />
-          </PrismPressable>
-          <View style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 6 }]}>
-            <Text style={styles.rowTitle}>OpenSubtitles API Anahtarı</Text>
+
+            <Text style={styles.miniLabel}>USER-AGENT KİMLİĞİ</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.uaScroll}
+            >
+              {USER_AGENTS.map((ua) => {
+                const active = userAgent === ua;
+                return (
+                  <PrismPressable
+                    key={ua}
+                    style={[styles.uaChip, active && styles.uaChipActive]}
+                    onPress={() => setUserAgent(ua)}
+                  >
+                    <Text style={[styles.uaText, active && styles.uaTextActive]}>{ua}</Text>
+                  </PrismPressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          {/* 3. Modüler Bento Kartı: Gizlilik & Face ID */}
+          <View style={styles.bentoCard}>
+            <View style={styles.cardHeader}>
+              <View style={styles.cardIconBox}>
+                <Ionicons name="shield-checkmark-outline" size={18} color={PRISM_COLORS.titanium} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>Gizlilik & Face ID</Text>
+                <Text style={styles.cardSub}>Kategorileri kilitle veya listeden gizle ({cats.length})</Text>
+              </View>
+            </View>
+
+            {cats.slice(0, 6).map((cat) => (
+              <View key={cat.id} style={styles.catRow}>
+                <Text style={styles.catName} numberOfLines={1}>
+                  {cat.name}
+                </Text>
+                <View style={styles.catControls}>
+                  <PrismPressable
+                    style={[styles.catBadgeBtn, cat.isLocked && styles.catBadgeBtnActive]}
+                    onPress={async () => {
+                      const next = !cat.isLocked;
+                      await updateCategoryFlags(cat.id, { isLocked: next });
+                      setCats((prev) =>
+                        prev.map((c) => (c.id === cat.id ? { ...c, isLocked: next } : c))
+                      );
+                      bumpCatalogVersion();
+                    }}
+                  >
+                    <Ionicons
+                      name={cat.isLocked ? 'lock-closed' : 'lock-open-outline'}
+                      size={14}
+                      color={cat.isLocked ? '#000000' : PRISM_COLORS.textSecondary}
+                    />
+                  </PrismPressable>
+                  <PrismPressable
+                    style={[styles.catBadgeBtn, cat.isHidden && styles.catBadgeBtnActive]}
+                    onPress={async () => {
+                      const next = !cat.isHidden;
+                      await updateCategoryFlags(cat.id, { isHidden: next });
+                      setCats((prev) =>
+                        prev.map((c) => (c.id === cat.id ? { ...c, isHidden: next } : c))
+                      );
+                      bumpCatalogVersion();
+                    }}
+                  >
+                    <Ionicons
+                      name={cat.isHidden ? 'eye-off' : 'eye-outline'}
+                      size={14}
+                      color={cat.isHidden ? '#000000' : PRISM_COLORS.textSecondary}
+                    />
+                  </PrismPressable>
+                </View>
+              </View>
+            ))}
+          </View>
+
+          {/* 4. Modüler Bento Kartı: Yedekleme .prismbackup */}
+          <View style={styles.bentoCard}>
+            <View style={styles.cardHeader}>
+              <View style={styles.cardIconBox}>
+                <Ionicons name="archive-outline" size={18} color={PRISM_COLORS.titanium} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>Yedekleme (.prismbackup) & Altyazı</Text>
+                <Text style={styles.cardSub}>
+                  {favorites.length} favori, profiller ve izleme geçmişi
+                </Text>
+              </View>
+            </View>
+
             <TextInput
-              style={styles.input}
-              placeholder="Türkçe .srt indirmek için API anahtarı"
-              placeholderTextColor="#666"
               value={openSubtitlesApiKey}
               onChangeText={setOpenSubtitlesApiKey}
-              autoCapitalize="none"
+              placeholder="OpenSubtitles API Anahtarı (İsteğe bağlı)"
+              placeholderTextColor={PRISM_COLORS.textMuted}
+              style={styles.input}
             />
-          </View>
-        </View>
 
-        <Text style={styles.groupLabel}>SIDELOADLY YEDEKLEME (iCLOUD DRIVE)</Text>
-        <View style={styles.card}>
-          <PrismPressable style={styles.row} onPress={handleExport}>
-            <Ionicons name="cloud-upload-outline" size={18} color="#FFFFFF" />
-            <Text style={[styles.rowTitle, { flex: 1, marginLeft: 10 }]}>
-              iCloud Drive / Dosyalara Yedekle
-            </Text>
-            <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.45)" />
-          </PrismPressable>
-          <PrismPressable style={styles.row} onPress={handleImport}>
-            <Ionicons name="cloud-download-outline" size={18} color="#FFFFFF" />
-            <Text style={[styles.rowTitle, { flex: 1, marginLeft: 10 }]}>
-              Yedekten Geri Yükle
-            </Text>
-            <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.45)" />
-          </PrismPressable>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+            <View style={styles.backupRow}>
+              <PrismPressable style={styles.backupPrimary} onPress={handleExportBackup}>
+                <Ionicons name="share-outline" size={16} color="#000000" />
+                <Text style={styles.backupPrimaryText}>Dışa Aktar</Text>
+              </PrismPressable>
+              <PrismPressable style={styles.backupSecondary} onPress={handleImportBackup}>
+                <Ionicons name="download-outline" size={16} color={PRISM_COLORS.titanium} />
+                <Text style={styles.backupSecondaryText}>İçe Aktar</Text>
+              </PrismPressable>
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: PRISM_COLORS.oledBlack },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, marginBottom: 10 },
-  title: { color: PRISM_COLORS.textPrimary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
-  closeBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  groupLabel: { color: PRISM_COLORS.textMuted, fontSize: 11.5, fontWeight: '700', marginTop: 18, marginBottom: 7, marginLeft: 4 },
-  card: { borderRadius: 18, ...PRISM_CARD_STYLE, overflow: 'hidden' },
-  row: {
+  content: { paddingHorizontal: 14, gap: 14 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  backOrb: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderWidth: 1,
+    borderColor: PRISM_COLORS.bentoBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kicker: {
+    color: PRISM_COLORS.titanium,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+  },
+  title: {
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 24,
+    fontWeight: '800',
+  },
+  addSourcePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: PRISM_COLORS.titanium,
+    paddingHorizontal: 12,
+    height: 36,
+    borderRadius: 999,
+  },
+  addSourceText: {
+    color: '#000000',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  accountShowcase: {
+    ...BENTO_CARD_STYLE,
+    borderColor: PRISM_COLORS.titaniumBorder,
+    padding: 16,
+    gap: 10,
+  },
+  accountTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: PRISM_COLORS.crystalBorderSubtle,
-    gap: 10,
   },
-  rowTitle: { color: PRISM_COLORS.textPrimary, fontSize: 14.5, fontWeight: '600' },
-  rowSub: { color: PRISM_COLORS.textSecondary, fontSize: 11.5, marginTop: 2 },
-  lockBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: PRISM_COLORS.prismElevated,
-    ...PRISM_CRYSTAL_FACET_BORDER,
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(48, 209, 88, 0.14)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  onlineDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: PRISM_COLORS.emeraldOk,
+  },
+  statusText: {
+    color: PRISM_COLORS.emeraldOk,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  typeTag: {
+    color: PRISM_COLORS.titanium,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  accountName: {
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  accountStats: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 12,
+  },
+  profileSwitcher: {
+    gap: 8,
+    paddingVertical: 4,
+  },
+  profileChip: {
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderWidth: 1,
+    borderColor: PRISM_COLORS.bentoBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  profileChipActive: {
+    backgroundColor: PRISM_COLORS.titaniumMuted,
+    borderColor: PRISM_COLORS.titanium,
+  },
+  profileChipText: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  profileChipTextActive: {
+    color: PRISM_COLORS.titaniumBright,
+    fontWeight: '800',
+  },
+  accountActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  syncBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: PRISM_COLORS.titanium,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  syncBtnText: {
+    color: '#000000',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  deleteBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.28)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  segRow: { flexDirection: 'row', gap: 8 },
+  bentoCard: {
+    ...BENTO_CARD_STYLE,
+    padding: 16,
+    gap: 12,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  cardIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: PRISM_COLORS.titaniumMuted,
+    borderWidth: 1,
+    borderColor: PRISM_COLORS.titaniumBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: {
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  cardSub: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 11,
+    marginTop: 1,
+  },
+  miniLabel: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    marginTop: 2,
+  },
+  segmentedRow: {
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: PRISM_COLORS.oledBlack,
+    padding: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: PRISM_COLORS.bentoBorder,
+  },
   segBtn: {
     flex: 1,
-    minHeight: 38,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: 11,
-    backgroundColor: PRISM_COLORS.prismElevated,
-    ...PRISM_CRYSTAL_FACET_BORDER,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  segBtnActive: { backgroundColor: '#FFFFFF', borderColor: '#FFFFFF' },
-  segText: { color: PRISM_COLORS.textSecondary, fontSize: 12, fontWeight: '700', textAlign: 'center' },
-  segTextActive: { color: '#000000' },
-  input: {
-    height: 42,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    backgroundColor: PRISM_COLORS.prismElevated,
-    ...PRISM_CRYSTAL_FACET_BORDER,
+  segBtnActive: {
+    backgroundColor: PRISM_COLORS.titanium,
+  },
+  segText: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  segTextActive: {
+    color: '#000000',
+    fontWeight: '800',
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderRadius: 14,
+    padding: 12,
+  },
+  rowTitle: {
     color: PRISM_COLORS.textPrimary,
-    fontSize: 14,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  rowSub: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  uaScroll: { gap: 8 },
+  uaChip: {
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderWidth: 1,
+    borderColor: PRISM_COLORS.bentoBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  uaChipActive: {
+    backgroundColor: PRISM_COLORS.titaniumMuted,
+    borderColor: PRISM_COLORS.titanium,
+  },
+  uaText: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  uaTextActive: {
+    color: PRISM_COLORS.titaniumBright,
+    fontWeight: '800',
+  },
+  catRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  catName: {
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: '600',
+    flex: 1,
+    marginRight: 10,
+  },
+  catControls: { flexDirection: 'row', gap: 8 },
+  catBadgeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderWidth: 1,
+    borderColor: PRISM_COLORS.bentoBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catBadgeBtnActive: {
+    backgroundColor: PRISM_COLORS.titanium,
+    borderColor: PRISM_COLORS.titanium,
+  },
+  input: {
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderWidth: 1,
+    borderColor: PRISM_COLORS.bentoBorder,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 44,
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 13,
+  },
+  backupRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  backupPrimary: {
+    flex: 1,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: PRISM_COLORS.titanium,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  backupPrimaryText: {
+    color: '#000000',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  backupSecondary: {
+    flex: 1,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderWidth: 1,
+    borderColor: PRISM_COLORS.titaniumBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  backupSecondaryText: {
+    color: PRISM_COLORS.titanium,
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

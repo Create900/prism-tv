@@ -28,9 +28,9 @@ function checkGlassAvailable(): boolean {
 }
 
 /**
- * Dark Prism & Spectral Crystal Liquid Glass wrapper:
- * - Preserves iOS 26 HIG native GlassView / BlurView / reduceTransparency fallback
- * - Applies diamond-cut specular crystal edge reflection (0.5px-1px top/left highlight)
+ * Obsidian Bento & Titanium Glass Surface:
+ * Preserves native iOS 26 GlassView / BlurView while enforcing Obsidian Bento
+ * surfaces (#0D0E12 / #16181F) and crisp hairline borders across iOS & Web.
  */
 export function LiquidGlassSurface({
   style,
@@ -61,7 +61,7 @@ export function LiquidGlassSurface({
     return (
       <GlassView
         key={resolvedInteractive ? 'i' : 's'}
-        style={[styles.clip, styles.crystalRim, style]}
+        style={[styles.clip, styles.bentoRim, style]}
         glassEffectStyle={variant}
         isInteractive={resolvedInteractive}
         tintColor={tintColor}
@@ -78,9 +78,9 @@ export function LiquidGlassSurface({
         tint="systemChromeMaterialDark"
         style={[
           styles.clip,
-          styles.crystalRim,
+          styles.bentoRim,
+          { backgroundColor: 'rgba(13, 14, 18, 0.84)' },
           style,
-          tintColor ? { backgroundColor: tintColor } : undefined,
         ]}
       >
         {children}
@@ -91,7 +91,8 @@ export function LiquidGlassSurface({
   return (
     <View
       style={[
-        styles.opaqueFallback,
+        styles.clip,
+        styles.webBentoSurface,
         style,
         tintColor ? { backgroundColor: tintColor } : undefined,
       ]}
@@ -101,25 +102,18 @@ export function LiquidGlassSurface({
   );
 }
 
-/**
- * Native GlassContainer wrapper for grouping adjacent Liquid Glass elements
- * (e.g., dock capsules, player top action orbs) so they merge and react together.
- */
 export function LiquidGlassContainer({
   style,
   children,
-  spacing = 10,
+  spacing = 8,
 }: LiquidGlassContainerProps) {
-  const reduceTransparency = usePrismStore((s) => s.reduceTransparency);
-
-  if (!reduceTransparency && checkGlassAvailable()) {
+  if (checkGlassAvailable()) {
     return (
       <GlassContainer spacing={spacing} style={style}>
         {children}
       </GlassContainer>
     );
   }
-
   return <View style={style}>{children}</View>;
 }
 
@@ -127,20 +121,19 @@ const styles = StyleSheet.create({
   clip: {
     overflow: 'hidden',
   },
-  crystalRim: {
-    borderWidth: 0.75,
-    borderTopColor: PRISM_COLORS.crystalBorderTop,
-    borderLeftColor: PRISM_COLORS.crystalBorder,
-    borderRightColor: PRISM_COLORS.crystalBorderSubtle,
-    borderBottomColor: PRISM_COLORS.crystalBorderSubtle,
+  bentoRim: {
+    borderWidth: 1,
+    borderColor: PRISM_COLORS.bentoBorder,
+  },
+  webBentoSurface: {
+    backgroundColor: 'rgba(13, 14, 18, 0.92)',
+    borderWidth: 1,
+    borderColor: PRISM_COLORS.bentoBorderStrong,
   },
   opaqueFallback: {
-    backgroundColor: 'rgba(13, 14, 20, 0.96)',
     overflow: 'hidden',
-    borderWidth: 0.75,
-    borderTopColor: PRISM_COLORS.crystalBorderTop,
-    borderLeftColor: PRISM_COLORS.crystalBorder,
-    borderRightColor: PRISM_COLORS.crystalBorderSubtle,
-    borderBottomColor: PRISM_COLORS.crystalBorderSubtle,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderWidth: 1,
+    borderColor: PRISM_COLORS.bentoBorder,
   },
 });

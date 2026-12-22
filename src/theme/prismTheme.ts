@@ -1,59 +1,69 @@
 import { StyleSheet, ViewStyle } from 'react-native';
 
 /**
- * Dark Prism & Spectral Crystal design tokens
- * Inspired by the PrismTV icon: pure OLED black, diamond-cut crystal edges,
- * crisp white incident beam, and refined amber / ruby / ice-blue refraction.
+ * Obsidian Bento & Titanium Design Tokens
+ * Pure OLED black (#000000), modular Bento surfaces (#0D0E12, #16181F),
+ * warm Desert Titanium (#D4AF7A) accent, and crisp white (#FFFFFF) typography.
  */
 export const PRISM_COLORS = {
-  // Pure OLED & Deep Prism Surfaces
+  // Pure OLED & Obsidian Bento Surfaces
   oledBlack: '#000000',
-  prismVoid: '#09090D',
-  prismSurface: '#111218',
-  prismElevated: '#161822',
+  bentoBase: '#0D0E12',
+  bentoElevated: '#16181F',
+  bentoPressed: '#1E2029',
 
-  // High-Contrast Text & Icons (never dull gray)
+  // Legacy aliases mapped cleanly to Obsidian Bento
+  prismVoid: '#0D0E12',
+  prismSurface: '#0D0E12',
+  prismElevated: '#16181F',
+
+  // Desert Titanium Accent
+  titanium: '#D4AF7A',
+  titaniumBright: '#E7C896',
+  titaniumMuted: 'rgba(212, 175, 122, 0.14)',
+  titaniumBorder: 'rgba(212, 175, 122, 0.34)',
+
+  // High-Contrast Text & Icons
   textPrimary: '#FFFFFF',
-  textSecondary: 'rgba(255, 255, 255, 0.78)',
-  textMuted: 'rgba(255, 255, 255, 0.56)',
-  iconActive: '#FFFFFF',
-  iconInactive: 'rgba(255, 255, 255, 0.68)',
+  textSecondary: 'rgba(255, 255, 255, 0.74)',
+  textMuted: 'rgba(255, 255, 255, 0.48)',
+  iconActive: '#D4AF7A',
+  iconInactive: 'rgba(255, 255, 255, 0.56)',
 
-  // Specular Crystal Borders (diamond-cut facet reflection)
-  crystalBorder: 'rgba(255, 255, 255, 0.16)',
-  crystalBorderTop: 'rgba(255, 255, 255, 0.24)',
-  crystalBorderLeft: 'rgba(255, 255, 255, 0.16)',
-  crystalBorderSubtle: 'rgba(255, 255, 255, 0.08)',
+  // Hairline Bento Borders
+  bentoBorder: 'rgba(255, 255, 255, 0.08)',
+  bentoBorderStrong: 'rgba(255, 255, 255, 0.16)',
+  crystalBorder: 'rgba(255, 255, 255, 0.09)',
+  crystalBorderTop: 'rgba(255, 255, 255, 0.14)',
+  crystalBorderLeft: 'rgba(255, 255, 255, 0.1)',
+  crystalBorderSubtle: 'rgba(255, 255, 255, 0.06)',
 
-  // Spectral Refraction Accents (Icon-matched)
-  whiteBeam: '#FFFFFF',
-  warmAmber: '#F59E0B',
-  rubyCrimson: '#E11D48',
-  iceBlue: '#38BDF8',
+  // Semantic Status
+  liveRed: '#EF4444',
   emeraldOk: '#30D158',
-  goldStar: '#FFD60A',
+  warmAmber: '#D4AF7A',
+  rubyCrimson: '#EF4444',
+  iceBlue: '#D4AF7A',
+  goldStar: '#D4AF7A',
 } as const;
 
-export const PRISM_SPECTRUM_GRADIENT = [
-  '#FFFFFF',
-  '#F59E0B',
-  '#E11D48',
-  '#38BDF8',
-] as const;
+export const BENTO_CARD_STYLE: ViewStyle = {
+  backgroundColor: PRISM_COLORS.bentoBase,
+  borderRadius: 20,
+  borderWidth: 1,
+  borderColor: PRISM_COLORS.bentoBorder,
+};
+
+export const BENTO_ELEVATED_STYLE: ViewStyle = {
+  backgroundColor: PRISM_COLORS.bentoElevated,
+  borderRadius: 16,
+  borderWidth: 1,
+  borderColor: PRISM_COLORS.bentoBorder,
+};
 
 export const PRISM_CRYSTAL_FACET_BORDER: ViewStyle = {
   borderWidth: StyleSheet.hairlineWidth,
-  borderTopColor: PRISM_COLORS.crystalBorderTop,
-  borderLeftColor: PRISM_COLORS.crystalBorderLeft,
-  borderRightColor: PRISM_COLORS.crystalBorderSubtle,
-  borderBottomColor: PRISM_COLORS.crystalBorderSubtle,
+  borderColor: PRISM_COLORS.bentoBorder,
 };
 
-export const PRISM_CARD_STYLE: ViewStyle = {
-  backgroundColor: PRISM_COLORS.prismVoid,
-  borderWidth: 0.75,
-  borderTopColor: PRISM_COLORS.crystalBorderTop,
-  borderLeftColor: PRISM_COLORS.crystalBorder,
-  borderRightColor: PRISM_COLORS.crystalBorderSubtle,
-  borderBottomColor: PRISM_COLORS.crystalBorderSubtle,
-};
+export const PRISM_CARD_STYLE: ViewStyle = BENTO_CARD_STYLE;
