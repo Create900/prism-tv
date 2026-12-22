@@ -6,9 +6,13 @@ Pod::Spec.new do |s|
   s.license        = 'MIT'
   s.author         = 'PrismTV'
   s.platform       = :ios, '16.0'
-  s.swift_version  = '6.0'
+  s.swift_version  = '5.9'
   s.source         = { git: '' }
   s.static_framework = true
+  s.pod_target_xcconfig = {
+    'DEFINES_MODULE' => 'YES',
+    'SWIFT_STRICT_CONCURRENCY' => 'minimal'
+  }
 
   s.dependency 'ExpoModulesCore'
   s.dependency 'MobileVLCKit', '~> 3.6.0'

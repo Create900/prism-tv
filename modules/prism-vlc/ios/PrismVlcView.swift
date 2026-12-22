@@ -3,12 +3,34 @@ import ExpoModulesCore
 import MobileVLCKit
 import UIKit
 
-public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
+private final class VlcDelegateProxy: NSObject, VLCMediaPlayerDelegate {
+  weak var owner: PrismVlcView?
+
+  init(owner: PrismVlcView) {
+    self.owner = owner
+    super.init()
+  }
+
+  func mediaPlayerStateChanged(_ aNotification: Notification) {
+    DispatchQueue.main.async { [weak self] in
+      self?.owner?.handlePlayerStateChanged()
+    }
+  }
+
+  func mediaPlayerTimeChanged(_ aNotification: Notification) {
+    DispatchQueue.main.async { [weak self] in
+      self?.owner?.handlePlayerTimeChanged()
+    }
+  }
+}
+
+public final class PrismVlcView: ExpoView {
   private static let stopQueue = DispatchQueue(label: "com.karab.prismtv.vlc.stop", qos: .userInitiated)
   private static let snapshotQueue = DispatchQueue(label: "com.karab.prismtv.vlc.snapshot", qos: .utility)
 
   private let drawableView = UIView()
   private nonisolated(unsafe) var player: VLCMediaPlayer?
+  private var delegateProxy: VlcDelegateProxy?
 
   private var currentUrl: String = ""
   private var pendingSourceUrl: String = ""
@@ -48,6 +70,7 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+    delegateProxy = nil
     if let p = player {
       player = nil
       p.delegate = nil
@@ -261,6 +284,7 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
     guard let info = notification.userInfo,
           let typeVal = info[AVAudioSessionInterruptionTypeKey] as? UInt,
           let type = AVAudioSession.InterruptionType(rawValue: typeVal) else { return }
+    let optVal = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
 
     DispatchQueue.main.async { [weak self] in
       guard let self = self, let p = self.player else { return }
@@ -271,7 +295,6 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
           p.pause()
         }
       case .ended:
-        let optVal = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
         let options = AVAudioSession.InterruptionOptions(rawValue: optVal)
         if options.contains(.shouldResume), self.wasPlayingBeforeInterruption, !self.isPausedState {
           self.configureAudioSession()
@@ -340,8 +363,11 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
       options.append("--clock-synchro=0")
     }
 
+    let proxy = VlcDelegateProxy(owner: self)
+    delegateProxy = proxy
+
     let vlcPlayer = VLCMediaPlayer(options: options)
-    vlcPlayer.delegate = self
+    vlcPlayer.delegate = proxy
     vlcPlayer.drawable = drawableView
 
     let media = VLCMedia(url: mediaURL)
@@ -380,6 +406,7 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
   }
 
   private func stopPlayer() {
+    delegateProxy = nil
     guard let p = player else { return }
     player = nil
     p.delegate = nil
@@ -389,9 +416,9 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
     }
   }
 
-  // MARK: - VLCMediaPlayerDelegate
+  // MARK: - VLCMediaPlayerDelegate Callbacks
 
-  public func mediaPlayerStateChanged(_ aNotification: Notification) {
+  fileprivate func handlePlayerStateChanged() {
     guard let p = player else { return }
     switch p.state {
     case .playing:
@@ -416,7 +443,7 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
     }
   }
 
-  public func mediaPlayerTimeChanged(_ aNotification: Notification) {
+  fileprivate func handlePlayerTimeChanged() {
     let now = Date().timeIntervalSince1970
     guard now - lastProgressEmit >= 0.45, let p = player else { return }
     lastProgressEmit = now
