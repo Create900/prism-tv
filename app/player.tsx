@@ -28,12 +28,20 @@ import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { getFallbackEngine } from '@/services/streamRouter';
-import { saveWatchProgress } from '@/db/database';
+import { findAlternativeQualityStreams, saveWatchProgress } from '@/db/database';
 import { scheduleAutoLocalBackup } from '@/services/backupService';
 import { cleanupWatchedOfflineDownload } from '@/services/downloadManager';
 import { resolveStalkerPlayback } from '@/providers/stalkerAdapter';
+import { buildXtreamCatchupUrl, fetchXtreamCatchupEpg } from '@/providers/xtreamAdapter';
 import { downloadSubtitleToCache, searchOpenSubtitles } from '@/services/openSubtitles';
-import { AspectRatioMode, OpenSubtitleResult, SeriesEpisode, StreamItem } from '@/types/iptv';
+import { detectChannelQuality } from '@/utils/channelQuality';
+import {
+  AspectRatioMode,
+  CatchupProgram,
+  OpenSubtitleResult,
+  SeriesEpisode,
+  StreamItem,
+} from '@/types/iptv';
 
 const PLAYBACK_RATES = [0.5, 1.0, 1.25, 1.5, 2.0] as const;
 const ASPECT_MODES: AspectRatioMode[] = ['stretch', 'contain', 'fill', '16:9'];
@@ -84,6 +92,7 @@ export default function PlayerScreen() {
     smoothMotionMode,
     aspectRatioMode: aspectMode,
     networkCachingMs,
+    liveFormat,
     userAgent,
     openSubtitlesApiKey,
     externalSubtitleUri,
@@ -149,6 +158,10 @@ export default function PlayerScreen() {
   const [subIdx, setSubIdx] = useState<number | undefined>(undefined);
   const [subResults, setSubResults] = useState<OpenSubtitleResult[]>([]);
   const [subLoading, setSubLoading] = useState(false);
+  const [altQualities, setAltQualities] = useState<StreamItem[]>([]);
+  const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
+  const [catchupPrograms, setCatchupPrograms] = useState<CatchupProgram[]>([]);
+  const [catchupLoading, setCatchupLoading] = useState(false);
 
   const isStalkerStream = Boolean(
     nowPlaying && (activeProfile?.type === 'stalker' || nowPlaying.id.includes('_stk_'))
@@ -237,6 +250,55 @@ export default function PlayerScreen() {
     setAutoNextCountdown(null);
     setNowPlaying(epStream, { episodeQueue: activeEpisodeQueue, seekSec: 0 });
   }, [nowPlaying, nextEpisode, downloads, activeEpisodeQueue, setNowPlaying]);
+
+  // Load alternative quality sources (4K / FHD / HD / HEVC) for live channels
+  useEffect(() => {
+    let cancelled = false;
+    setQualityMenuOpen(false);
+    if (!nowPlaying || nowPlaying.kind !== 'live') {
+      setAltQualities([]);
+      return;
+    }
+    findAlternativeQualityStreams(nowPlaying)
+      .then((list) => {
+        if (!cancelled) setAltQualities(list);
+      })
+      .catch(() => {
+        if (!cancelled) setAltQualities([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nowPlaying?.id, nowPlaying?.kind, nowPlaying?.name]);
+
+  // Lazily load Catch-Up EPG programs when drawer opens for tv_archive channels
+  useEffect(() => {
+    let cancelled = false;
+    if (
+      !drawerOpen ||
+      !nowPlaying ||
+      nowPlaying.kind !== 'live' ||
+      activeProfile?.type !== 'xtream' ||
+      !(nowPlaying.catchupDays && nowPlaying.catchupDays > 0) ||
+      !nowPlaying.remoteId
+    ) {
+      return;
+    }
+    setCatchupLoading(true);
+    fetchXtreamCatchupEpg(activeProfile, nowPlaying.remoteId)
+      .then((items) => {
+        if (!cancelled) setCatchupPrograms(items);
+      })
+      .catch(() => {
+        if (!cancelled) setCatchupPrograms([]);
+      })
+      .finally(() => {
+        if (!cancelled) setCatchupLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawerOpen, nowPlaying?.id, nowPlaying?.kind, nowPlaying?.catchupDays, nowPlaying?.remoteId, activeProfile]);
 
   useEffect(() => {
     if (!nowPlaying || !isStalkerStream || !activeProfile) {
@@ -990,6 +1052,23 @@ export default function PlayerScreen() {
             </View>
 
             <View style={styles.topRight}>
+              {isLive && altQualities.length > 1 ? (
+                <PrismPressable
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setQualityMenuOpen((v) => !v);
+                    setSleepMenuOpen(false);
+                  }}
+                  accessibilityLabel="Yedek Kaynaklar"
+                >
+                  <LiquidGlassSurface style={styles.fpsPill} interactive>
+                    <Text style={[styles.fpsText, qualityMenuOpen && { color: '#D4AF7A' }]}>
+                      {detectChannelQuality(nowPlaying.name).label} ▾
+                    </Text>
+                  </LiquidGlassSurface>
+                </PrismPressable>
+              ) : null}
+
               <PrismPressable onPress={handleCycleRate} accessibilityLabel="Oynatma Hızı">
                 <LiquidGlassSurface style={styles.fpsPill} interactive>
                   <Text style={styles.fpsText}>{playbackRate}x</Text>
@@ -1085,6 +1164,42 @@ export default function PlayerScreen() {
                 </Text>
               </LiquidGlassSurface>
             </View>
+          ) : null}
+
+          {/* Multi-Quality Switcher Popover */}
+          {qualityMenuOpen && isLive && altQualities.length > 1 ? (
+            <LiquidGlassSurface
+              style={styles.sleepMenuCard}
+              tintColor="rgba(18, 18, 22, 0.92)"
+            >
+              <Text style={styles.nerdStatsTitle}>YEDEK KAYNAKLAR (4K / FHD / HD)</Text>
+              <View style={styles.sleepOptionList}>
+                {altQualities.map((alt) => {
+                  const active = alt.id === nowPlaying.id;
+                  const q = detectChannelQuality(alt.name);
+                  return (
+                    <PrismPressable
+                      key={alt.id}
+                      style={[styles.sleepOptBtn, active && styles.sleepOptBtnActive]}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setQualityMenuOpen(false);
+                        if (!active) {
+                          setNowPlaying(alt, { playlist: activePlaylist });
+                        }
+                      }}
+                    >
+                      <Text
+                        style={[styles.sleepOptText, active && styles.sleepOptTextActive]}
+                        numberOfLines={1}
+                      >
+                        {q.label} • {alt.name}
+                      </Text>
+                    </PrismPressable>
+                  );
+                })}
+              </View>
+            </LiquidGlassSurface>
           ) : null}
 
           {/* Sleep Timer Menu Popover */}
@@ -1486,6 +1601,132 @@ export default function PlayerScreen() {
                 </View>
               </View>
 
+              {/* YEDEK KAYNAKLAR (MULTI-QUALITY SWITCHER) */}
+              {isLive && altQualities.length > 1 ? (
+                <View style={styles.drawerSection}>
+                  <Text style={styles.drawerHeading}>YEDEK KAYNAKLAR (4K / FHD / HD)</Text>
+                  <View style={styles.subListCard}>
+                    {altQualities.map((alt, i) => {
+                      const active = alt.id === nowPlaying.id;
+                      const q = detectChannelQuality(alt.name);
+                      return (
+                        <PrismPressable
+                          key={alt.id}
+                          style={[
+                            styles.subListRow,
+                            i < altQualities.length - 1 && styles.subListDivider,
+                            active && styles.subListRowActive,
+                          ]}
+                          onPress={() => {
+                            Haptics.selectionAsync().catch(() => {});
+                            if (!active) {
+                              setNowPlaying(alt, { playlist: activePlaylist });
+                            }
+                            setDrawerOpen(false);
+                          }}
+                        >
+                          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                            <View style={styles.qualityTagPill}>
+                              <Text style={styles.qualityTagText}>{q.label}</Text>
+                            </View>
+                            <Text style={styles.subListLabel} numberOfLines={1}>
+                              {alt.name}
+                            </Text>
+                          </View>
+                          {active ? <PrismIcon name="checkmark" size={14} color="#D4AF7A" /> : null}
+                        </PrismPressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+
+              {/* CATCH-UP / TIMESHIFT (GEÇMİŞ YAYINLAR) */}
+              {isLive &&
+              activeProfile?.type === 'xtream' &&
+              (nowPlaying.catchupDays ?? 0) > 0 &&
+              nowPlaying.remoteId ? (
+                <View style={styles.drawerSection}>
+                  <View style={styles.drawerHeaderRow}>
+                    <Text style={styles.drawerHeading}>
+                      GEÇMİŞ YAYINLAR ({nowPlaying.catchupDays} GÜN CATCH-UP)
+                    </Text>
+                    {nowPlaying.streamUrl.includes('/timeshift/') ? (
+                      <PrismPressable
+                        style={styles.openSubBtn}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          const liveUrl = `${activeProfile.serverUrl.replace(/\/+$/, '')}/live/${encodeURIComponent(activeProfile.username ?? '')}/${encodeURIComponent(activeProfile.password ?? '')}/${nowPlaying.remoteId}.${liveFormat}`;
+                          setNowPlaying(
+                            {
+                              ...nowPlaying,
+                              id: nowPlaying.id.replace(/_catchup_\d+$/, ''),
+                              streamUrl: liveUrl,
+                              epgNow: undefined,
+                            },
+                            { playlist: activePlaylist }
+                          );
+                          setDrawerOpen(false);
+                        }}
+                      >
+                        <Text style={styles.openSubText}>Canlı Yayına Dön</Text>
+                      </PrismPressable>
+                    ) : null}
+                  </View>
+
+                  {catchupLoading ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" style={{ alignSelf: 'flex-start' }} />
+                  ) : catchupPrograms.length === 0 ? (
+                    <Text style={styles.delaySub}>Bu kanal için geçmiş program kaydı bulunamadı.</Text>
+                  ) : (
+                    <View style={styles.subListCard}>
+                      {catchupPrograms.slice(0, 12).map((prog, i) => (
+                        <PrismPressable
+                          key={prog.id}
+                          style={[
+                            styles.subListRow,
+                            i < Math.min(catchupPrograms.length, 12) - 1 && styles.subListDivider,
+                          ]}
+                          onPress={() => {
+                            if (!nowPlaying.remoteId) return;
+                            Haptics.selectionAsync().catch(() => {});
+                            const timeshiftUrl = buildXtreamCatchupUrl(
+                              activeProfile,
+                              nowPlaying.remoteId,
+                              prog.durationMin,
+                              prog.startTimestamp,
+                              'ts'
+                            );
+                            const baseId = nowPlaying.id.replace(/_catchup_\d+$/, '');
+                            setNowPlaying(
+                              {
+                                ...nowPlaying,
+                                id: `${baseId}_catchup_${prog.startTimestamp}`,
+                                streamUrl: timeshiftUrl,
+                                epgNow: `⏪ ${prog.startLabel} • ${prog.title}`,
+                                engineHint: 'VLCKit',
+                              },
+                              { playlist: activePlaylist }
+                            );
+                            setDrawerOpen(false);
+                          }}
+                        >
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={styles.subListLabel} numberOfLines={1}>
+                              {prog.title}
+                            </Text>
+                            <Text style={styles.delaySub}>
+                              {prog.dateLabel} • {prog.startLabel} – {prog.endLabel} ({prog.durationMin} dk)
+                            </Text>
+                          </View>
+                          <PrismIcon name="clock.arrow.circlepath" size={15} color="#D4AF7A" />
+                        </PrismPressable>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              ) : null}
+
               {/* HIZLI KANAL GEÇİŞİ */}
               {quickChannels.length > 0 ? (
                 <View style={styles.drawerSection}>
@@ -1840,6 +2081,19 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#FFFFFF',
     flex: 1,
+  },
+  qualityTagPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: 'rgba(212, 175, 122, 0.2)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(212, 175, 122, 0.45)',
+  },
+  qualityTagText: {
+    color: '#D4AF7A',
+    fontSize: 10,
+    fontWeight: '700',
   },
   delayBox: {
     flexDirection: 'row',

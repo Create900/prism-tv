@@ -60,7 +60,8 @@ export type PrismSymbolName =
   | 'sun.max.fill'
   | 'gobackward.10'
   | 'goforward.10'
-  | 'forward.fill';
+  | 'forward.fill'
+  | 'clock.arrow.circlepath';
 
 const WEB_ICON_MAP: Record<PrismSymbolName, keyof typeof Ionicons.glyphMap> = {
   tv: 'tv-outline',
@@ -120,6 +121,7 @@ const WEB_ICON_MAP: Record<PrismSymbolName, keyof typeof Ionicons.glyphMap> = {
   'gobackward.10': 'play-back',
   'goforward.10': 'play-forward',
   'forward.fill': 'play-forward',
+  'clock.arrow.circlepath': 'time-outline',
 };
 
 interface PrismIconProps {

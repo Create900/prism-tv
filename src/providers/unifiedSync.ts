@@ -10,6 +10,7 @@ export interface UnifiedSyncSummary {
   liveCount: number;
   movieCount: number;
   seriesCount: number;
+  addedCount: number;
 }
 
 export async function syncUnifiedProvider(
@@ -53,7 +54,7 @@ export async function syncUnifiedProvider(
   }
 
   onProgress?.(`${streams.length.toLocaleString('tr-TR')} içerik SQLite'a indeksleniyor...`, 0.72);
-  await saveCatalogBatch(profile.id, categories, streams);
+  const { addedCount } = await saveCatalogBatch(profile.id, categories, streams);
 
   const updatedProfile: Profile = {
     ...profile,
@@ -64,5 +65,58 @@ export async function syncUnifiedProvider(
   await setPref('activeProfileId', profile.id);
 
   onProgress?.('Hazır!', 1.0);
-  return { accountInfo, categories, liveCount, movieCount, seriesCount };
+  return { accountInfo, categories, liveCount, movieCount, seriesCount, addedCount };
+}
+
+/**
+ * Silently checks the active provider in the background without freezing UI.
+ * Preserves favorites, watch history, and category preferences; returns added item count.
+ */
+export async function runBackgroundDeltaSync(
+  profile: Profile,
+  liveFormat: LiveStreamFormat = 'ts'
+): Promise<{ addedCount: number; updatedProfile: Profile } | null> {
+  try {
+    let categories: Category[] = [];
+    let streams: StreamItem[] = [];
+    let liveCount = 0;
+    let movieCount = 0;
+    let seriesCount = 0;
+
+    if (profile.type === 'xtream') {
+      const res = await syncXtreamProvider(profile, liveFormat);
+      categories = res.categories;
+      streams = res.streams;
+      liveCount = res.liveCount;
+      movieCount = res.movieCount;
+      seriesCount = res.seriesCount;
+    } else if (profile.type === 'm3u') {
+      const res = await syncM3uProvider(profile);
+      categories = res.categories;
+      streams = res.streams;
+      liveCount = streams.filter((s) => s.kind === 'live').length;
+      movieCount = streams.filter((s) => s.kind === 'movie').length;
+      seriesCount = streams.filter((s) => s.kind === 'series').length;
+    } else {
+      const res = await syncStalkerProvider(profile);
+      categories = res.categories;
+      streams = res.streams;
+      liveCount = res.liveCount;
+      movieCount = res.movieCount;
+      seriesCount = res.seriesCount;
+    }
+
+    if (streams.length === 0) return null;
+
+    const { addedCount } = await saveCatalogBatch(profile.id, categories, streams);
+    const updatedProfile: Profile = {
+      ...profile,
+      lastSyncedAt: new Date().toISOString(),
+      statsLabel: `${liveCount.toLocaleString('tr-TR')} Kanal · ${(movieCount + seriesCount).toLocaleString('tr-TR')} VOD`,
+    };
+    await upsertProfile(updatedProfile);
+    return { addedCount, updatedProfile };
+  } catch {
+    return null;
+  }
 }

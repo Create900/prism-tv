@@ -1,4 +1,5 @@
 import {
+  CatchupProgram,
   Category,
   LiveStreamFormat,
   Profile,
@@ -190,7 +191,10 @@ export async function syncXtreamProvider(
       epgChannelId: s.epg_channel_id || undefined,
       containerExt: liveFormat,
       remoteId: sid,
-      catchupDays: Number(s.tv_archive_duration || 0),
+      catchupDays:
+        Number(s.tv_archive) === 1
+          ? Math.max(1, Number(s.tv_archive_duration || 1))
+          : Number(s.tv_archive_duration || 0),
       engineHint: liveFormat === 'ts' ? 'VLCKit' : 'AVPlayer',
     });
   });
@@ -386,17 +390,86 @@ export async function fetchXtreamSeriesEpisodes(
   return episodes.sort((a, b) => a.seasonNum - b.seasonNum || a.episodeNum - b.episodeNum);
 }
 
+export async function fetchXtreamCatchupEpg(
+  profile: Profile,
+  remoteStreamId: string
+): Promise<CatchupProgram[]> {
+  if (profile.type !== 'xtream' || !remoteStreamId) return [];
+  try {
+    const base = normalizeBaseUrl(profile.serverUrl);
+    const user = encodeURIComponent(profile.username ?? '');
+    const pass = encodeURIComponent(profile.password ?? '');
+    const data = (await fetchJson(
+      `${base}/player_api.php?username=${user}&password=${pass}&action=get_simple_data_table&stream_id=${remoteStreamId}`,
+      profile.userAgent,
+      { timeoutMs: 12_000 }
+    )) as Record<string, any>;
+    const listings = Array.isArray(data?.epg_listings) ? data.epg_listings : [];
+    const nowSec = Math.floor(Date.now() / 1000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+
+    const today = new Date();
+    const todayKey = `${today.getFullYear()}-${today.getMonth()}-${today.getDate()}`;
+    const yesterday = new Date(Date.now() - 86_400_000);
+    const yesterdayKey = `${yesterday.getFullYear()}-${yesterday.getMonth()}-${yesterday.getDate()}`;
+
+    const programs: CatchupProgram[] = [];
+    for (let i = 0; i < listings.length; i++) {
+      const item = listings[i];
+      const startSec = Number(item.start_timestamp || 0);
+      const stopSec = Number(item.stop_timestamp || 0);
+      if (!startSec || stopSec <= startSec) continue;
+      // Only past programs (already aired)
+      if (stopSec > nowSec) continue;
+
+      const hasArchive = Number(item.has_archive ?? 1) === 1;
+      const startDate = new Date(startSec * 1000);
+      const endDate = new Date(stopSec * 1000);
+      const dateKey = `${startDate.getFullYear()}-${startDate.getMonth()}-${startDate.getDate()}`;
+      const dateLabel =
+        dateKey === todayKey
+          ? 'Bugün'
+          : dateKey === yesterdayKey
+            ? 'Dün'
+            : `${pad(startDate.getDate())}.${pad(startDate.getMonth() + 1)}`;
+
+      programs.push({
+        id: String(item.id || `${remoteStreamId}_${startSec}_${i}`),
+        title: decodeMaybeBase64(item.title) || 'Program',
+        description: decodeMaybeBase64(item.description) || undefined,
+        startTimestamp: startSec,
+        stopTimestamp: stopSec,
+        durationMin: Math.max(1, Math.round((stopSec - startSec) / 60)),
+        startLabel: `${pad(startDate.getHours())}:${pad(startDate.getMinutes())}`,
+        endLabel: `${pad(endDate.getHours())}:${pad(endDate.getMinutes())}`,
+        dateLabel,
+        hasArchive,
+      });
+    }
+
+    return programs
+      .sort((a, b) => b.startTimestamp - a.startTimestamp)
+      .slice(0, 60);
+  } catch {
+    return [];
+  }
+}
+
 export function buildXtreamCatchupUrl(
   profile: Profile,
   streamId: string,
   durationMin: number,
-  startIso: string
+  startIsoOrUnixSec: string | number,
+  ext: LiveStreamFormat = 'ts'
 ): string {
   const base = normalizeBaseUrl(profile.serverUrl);
   const user = encodeURIComponent(profile.username ?? '');
   const pass = encodeURIComponent(profile.password ?? '');
-  const d = new Date(startIso);
+  const d =
+    typeof startIsoOrUnixSec === 'number'
+      ? new Date(startIsoOrUnixSec * 1000)
+      : new Date(startIsoOrUnixSec);
   const pad = (n: number) => String(n).padStart(2, '0');
   const startStr = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}:${pad(d.getUTCHours())}-${pad(d.getUTCMinutes())}`;
-  return `${base}/timeshift/${user}/${pass}/${durationMin}/${startStr}/${streamId}.m3u8`;
+  return `${base}/timeshift/${user}/${pass}/${durationMin}/${startStr}/${streamId}.${ext}`;
 }

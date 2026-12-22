@@ -11,6 +11,11 @@ import {
   StreamItem,
   WatchProgress,
 } from '@/types/iptv';
+import {
+  detectChannelQuality,
+  extractChannelRootTokens,
+  normalizeChannelRootName,
+} from '@/utils/channelQuality';
 
 const SCHEMA_VERSION = 3;
 
@@ -363,7 +368,7 @@ export async function saveCatalogBatch(
   profileId: string,
   categories: Category[],
   streams: StreamItem[]
-): Promise<void> {
+): Promise<{ addedCount: number }> {
   if (!Array.isArray(categories) || !Array.isArray(streams)) {
     throw new Error('Geçersiz katalog verisi alındı.');
   }
@@ -375,12 +380,19 @@ export async function saveCatalogBatch(
     'SELECT id, is_hidden, is_locked FROM categories WHERE profile_id = ?',
     [profileId]
   );
-  const existingCountRow = await db.getFirstAsync<{ cnt: number }>(
-    'SELECT COUNT(*) AS cnt FROM streams WHERE profile_id = ?',
+  const existingRows = await db.getAllAsync<{ id: string }>(
+    'SELECT id FROM streams WHERE profile_id = ?',
     [profileId]
   );
-  if ((existingCountRow?.cnt ?? 0) > 0 && streams.length === 0) {
+  if (existingRows.length > 0 && streams.length === 0) {
     throw new Error('Sunucudan boş liste döndü; mevcut kütüphane silinmedi.');
+  }
+  const existingIdSet = new Set(existingRows.map((r) => r.id));
+  let addedCount = 0;
+  if (existingIdSet.size > 0) {
+    for (const s of streams) {
+      if (!existingIdSet.has(s.id)) addedCount++;
+    }
   }
   const flagMap = new Map<string, { isHidden: boolean; isLocked: boolean }>();
   for (const oc of oldCats) {
@@ -484,6 +496,8 @@ export async function saveCatalogBatch(
       [profileId]
     );
   });
+
+  return { addedCount };
 }
 
 export async function getCategoriesByKind(
@@ -970,6 +984,46 @@ export async function updateXtreamLiveFormat(liveFormat: LiveStreamFormat): Prom
        AND stream_url LIKE ?`,
     [fromExt.length, toExt, liveFormat, `%${fromExt}`]
   );
+}
+
+/**
+ * Finds alternative quality streams (4K, FHD, HD, HEVC, etc.) for a live channel
+ * by normalizing its root name and matching via FTS5 within the same profile.
+ */
+export async function findAlternativeQualityStreams(stream: StreamItem): Promise<StreamItem[]> {
+  if (stream.kind !== 'live' || !stream.profileId || stream.profileId === 'offline') {
+    return [];
+  }
+  const targetRoot = normalizeChannelRootName(stream.name);
+  const tokens = extractChannelRootTokens(stream.name);
+  if (!targetRoot || tokens.length === 0) return [];
+
+  const ftsQuery = tokens.map((t) => `"${t}"*`).join(' ');
+  const db = await getDatabase();
+  try {
+    const rows = await db.getAllAsync<StreamRow>(
+      `SELECT s.* FROM streams_fts f
+       INNER JOIN streams s ON s.id = f.id
+       WHERE streams_fts MATCH ?
+         AND s.profile_id = ?
+         AND s.kind = 'live'
+       LIMIT 60`,
+      [ftsQuery, stream.profileId]
+    );
+    const matched = rows
+      .map(mapStreamRow)
+      .filter((item) => normalizeChannelRootName(item.name) === targetRoot);
+
+    if (matched.length < 2) return [];
+
+    return matched.sort((a, b) => {
+      const rankDiff = detectChannelQuality(b.name).rank - detectChannelQuality(a.name).rank;
+      if (rankDiff !== 0) return rankDiff;
+      return a.name.localeCompare(b.name, 'tr');
+    });
+  } catch {
+    return [];
+  }
 }
 
 function mapStreamRow(r: StreamRow): StreamItem {

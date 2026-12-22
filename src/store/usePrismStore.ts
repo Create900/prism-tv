@@ -23,6 +23,10 @@ import {
 } from '@/db/database';
 import { selectInitialEngine } from '@/services/streamRouter';
 import { scheduleAutoLocalBackup } from '@/services/backupService';
+import { runBackgroundDeltaSync } from '@/providers/unifiedSync';
+
+let deltaSyncInFlight = false;
+let deltaSyncNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 
 interface PrismStore {
   isHydrated: boolean;
@@ -58,12 +62,15 @@ interface PrismStore {
   // Accessibility / Liquid Glass & UI Animations
   reduceTransparency: boolean;
   uiAnimationMode: UiAnimationMode;
+  deltaSyncNotice: string | null;
 
   // Actions
   hydrate: () => Promise<void>;
   refreshProfiles: () => Promise<void>;
   setActiveProfileId: (id: string | null) => Promise<void>;
   bumpCatalogVersion: () => void;
+  setDeltaSyncNotice: (msg: string | null) => void;
+  triggerBackgroundDeltaSync: () => Promise<void>;
   setNowPlaying: (
     item: StreamItem | null,
     opts?: { seekSec?: number; playlist?: StreamItem[]; episodeQueue?: SeriesEpisode[] }
@@ -127,6 +134,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   autoDeleteWatchedDownloads: false,
   reduceTransparency: false,
   uiAnimationMode: 'subtle',
+  deltaSyncNotice: null,
 
   hydrate: async () => {
     try {
@@ -207,6 +215,42 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   },
 
   bumpCatalogVersion: () => set((s) => ({ catalogVersion: s.catalogVersion + 1 })),
+
+  setDeltaSyncNotice: (msg) => set({ deltaSyncNotice: msg }),
+
+  triggerBackgroundDeltaSync: async () => {
+    if (deltaSyncInFlight) return;
+    const { activeProfileId, profiles, liveFormat } = get();
+    const profile = profiles.find((p) => p.id === activeProfileId);
+    if (!profile) return;
+
+    deltaSyncInFlight = true;
+    try {
+      const result = await runBackgroundDeltaSync(profile, liveFormat);
+      if (!result) return;
+
+      set((s) => ({
+        profiles: s.profiles.map((p) =>
+          p.id === result.updatedProfile.id ? result.updatedProfile : p
+        ),
+        catalogVersion: result.addedCount > 0 ? s.catalogVersion + 1 : s.catalogVersion,
+        deltaSyncNotice:
+          result.addedCount > 0
+            ? `${result.addedCount.toLocaleString('tr-TR')} yeni içerik eklendi`
+            : s.deltaSyncNotice,
+      }));
+
+      if (result.addedCount > 0) {
+        if (deltaSyncNoticeTimer) clearTimeout(deltaSyncNoticeTimer);
+        deltaSyncNoticeTimer = setTimeout(() => {
+          set({ deltaSyncNotice: null });
+          deltaSyncNoticeTimer = null;
+        }, 5000);
+      }
+    } finally {
+      deltaSyncInFlight = false;
+    }
+  },
 
   setNowPlaying: (item, opts) =>
     set((s) => {

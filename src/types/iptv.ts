@@ -98,6 +98,19 @@ export interface ShortEpgInfo {
   progress: number;
 }
 
+export interface CatchupProgram {
+  id: string;
+  title: string;
+  description?: string;
+  startTimestamp: number;
+  stopTimestamp: number;
+  durationMin: number;
+  startLabel: string;
+  endLabel: string;
+  dateLabel: string;
+  hasArchive: boolean;
+}
+
 export interface WatchProgress {
   streamId: string;
   positionSec: number;

@@ -425,12 +425,22 @@ export async function saveCatalogBatch(
   profileId: string,
   categories: Category[],
   streams: StreamItem[]
-): Promise<void> {
+): Promise<{ addedCount: number }> {
+  const existingIds = new Set(
+    streamsState.filter((s) => s.profileId === profileId).map((s) => s.id)
+  );
+  let addedCount = 0;
+  if (existingIds.size > 0) {
+    for (const s of streams) {
+      if (!existingIds.has(s.id)) addedCount++;
+    }
+  }
   categoriesState = [
     ...categoriesState.filter((c) => c.profileId !== profileId),
     ...categories,
   ];
   streamsState = [...streamsState.filter((s) => s.profileId !== profileId), ...streams];
+  return { addedCount };
 }
 
 export async function getCategoriesByKind(
@@ -623,4 +633,8 @@ export async function deleteDownloadRow(id: string): Promise<void> {
 
 export async function updateXtreamLiveFormat(liveFormat: LiveStreamFormat): Promise<void> {
   prefsStore.liveFormat = liveFormat;
+}
+
+export async function findAlternativeQualityStreams(_stream: StreamItem): Promise<StreamItem[]> {
+  return [];
 }
