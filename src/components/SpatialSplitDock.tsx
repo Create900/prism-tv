@@ -1,24 +1,42 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { LiquidGlassContainer, LiquidGlassSurface } from './LiquidGlassSurface';
+import { PrismIcon, PrismSymbolName } from './PrismIcon';
 import { PrismPressable } from './PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 
-const TABS = [
-  { href: '/' as const, label: 'Canlı', icon: 'tv-outline' as const, activeIcon: 'tv' as const },
-  { href: '/movies' as const, label: 'Filmler', icon: 'film-outline' as const, activeIcon: 'film' as const },
-  { href: '/series' as const, label: 'Diziler', icon: 'albums-outline' as const, activeIcon: 'albums' as const },
+interface DockTab {
+  href: '/' | '/movies' | '/series' | '/downloads' | '/settings';
+  label: string;
+  icon: PrismSymbolName;
+  activeIcon: PrismSymbolName;
+}
+
+const TABS: DockTab[] = [
+  { href: '/', label: 'Canlı', icon: 'tv', activeIcon: 'tv.fill' },
+  { href: '/movies', label: 'Filmler', icon: 'film', activeIcon: 'film.fill' },
   {
-    href: '/downloads' as const,
-    label: 'İndirilenler',
-    icon: 'arrow-down-circle-outline' as const,
-    activeIcon: 'arrow-down-circle' as const,
+    href: '/series',
+    label: 'Diziler',
+    icon: 'square.stack.3d.up',
+    activeIcon: 'square.stack.3d.up.fill',
+  },
+  {
+    href: '/downloads',
+    label: 'Arşiv',
+    icon: 'arrow.down.circle',
+    activeIcon: 'arrow.down.circle.fill',
+  },
+  {
+    href: '/settings',
+    label: 'Ayarlar',
+    icon: 'gearshape',
+    activeIcon: 'gearshape.fill',
   },
 ];
 
@@ -32,12 +50,16 @@ export function SpatialSplitDock() {
   const setIsPlaying = usePrismStore((s) => s.setIsPlaying);
   const setNowPlaying = usePrismStore((s) => s.setNowPlaying);
 
-  const bottomOffset = Math.max(insets.bottom, 10);
+  const bottomOffset = Math.max(insets.bottom, 12);
 
   return (
     <View style={[styles.dockHost, { bottom: bottomOffset }]} pointerEvents="box-none">
       {nowPlaying ? (
-        <LiquidGlassSurface style={styles.miniPlayer} tintColor="rgba(22, 22, 24, 0.88)" interactive>
+        <LiquidGlassSurface
+          style={styles.miniPlayer}
+          tintColor="rgba(22, 22, 24, 0.78)"
+          interactive
+        >
           <View style={styles.miniRow}>
             <PrismPressable
               style={styles.miniMain}
@@ -55,7 +77,7 @@ export function SpatialSplitDock() {
                 />
               ) : (
                 <View style={[styles.miniThumb, styles.miniThumbPlaceholder]}>
-                  <Ionicons name="play" size={14} color={PRISM_COLORS.textSecondary} />
+                  <PrismIcon name="play.fill" size={14} color={PRISM_COLORS.textSecondary} />
                 </View>
               )}
               <View style={styles.miniMeta}>
@@ -76,7 +98,7 @@ export function SpatialSplitDock() {
               }}
               accessibilityLabel={isPlaying ? 'Duraklat' : 'Oynat'}
             >
-              <Ionicons name={isPlaying ? 'pause' : 'play'} size={15} color="#000000" />
+              <PrismIcon name={isPlaying ? 'pause.fill' : 'play.fill'} size={14} color="#000000" />
             </PrismPressable>
 
             <PrismPressable
@@ -87,23 +109,25 @@ export function SpatialSplitDock() {
               }}
               accessibilityLabel="Mini oynatıcıyı kapat"
             >
-              <Ionicons name="close" size={15} color={PRISM_COLORS.textSecondary} />
+              <PrismIcon name="xmark" size={14} color={PRISM_COLORS.textSecondary} />
             </PrismPressable>
           </View>
         </LiquidGlassSurface>
       ) : null}
 
-      <LiquidGlassContainer spacing={10} style={styles.splitRow}>
+      <LiquidGlassContainer spacing={0} style={styles.dockWrap}>
         <LiquidGlassSurface
           style={styles.tabBarCapsule}
-          tintColor="rgba(22, 22, 24, 0.86)"
+          tintColor="rgba(22, 22, 24, 0.70)"
           interactive
         >
           <View style={styles.tabsRow}>
             {TABS.map((t) => {
               const active =
-                t.href === '/' ? pathname === '/' || pathname === '/index' : pathname === t.href;
-              const color = active ? '#FFFFFF' : 'rgba(255, 255, 255, 0.45)';
+                t.href === '/'
+                  ? pathname === '/' || pathname === '/index'
+                  : pathname === t.href || pathname.endsWith(t.href);
+              const color = active ? '#FFFFFF' : '#8E8E93';
               return (
                 <PrismPressable
                   key={t.href}
@@ -115,7 +139,12 @@ export function SpatialSplitDock() {
                   accessibilityLabel={t.label}
                   accessibilityState={{ selected: active }}
                 >
-                  <Ionicons name={active ? t.activeIcon : t.icon} size={20} color={color} />
+                  <PrismIcon
+                    name={active ? t.activeIcon : t.icon}
+                    size={20}
+                    color={color}
+                    weight={active ? 'semibold' : 'regular'}
+                  />
                   <Text
                     style={[styles.tabLabel, { color, fontWeight: active ? '600' : '500' }]}
                     numberOfLines={1}
@@ -127,25 +156,6 @@ export function SpatialSplitDock() {
             })}
           </View>
         </LiquidGlassSurface>
-
-        <PrismPressable
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            router.push('/search');
-          }}
-          accessibilityLabel="Ara"
-          style={styles.searchBtnWrap}
-        >
-          <LiquidGlassSurface
-            style={styles.searchOrb}
-            tintColor="rgba(22, 22, 24, 0.86)"
-            interactive
-          >
-            <View style={styles.searchOrbInner}>
-              <Ionicons name="search" size={20} color="#FFFFFF" />
-            </View>
-          </LiquidGlassSurface>
-        </PrismPressable>
       </LiquidGlassContainer>
     </View>
   );
@@ -156,31 +166,31 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
+    zIndex: 50,
     gap: 8,
-    zIndex: 40,
   },
   miniPlayer: {
-    height: 54,
-    borderRadius: 16,
-    justifyContent: 'center',
+    borderRadius: 9999,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
   miniRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    gap: 10,
+    gap: 8,
   },
   miniMain: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    minWidth: 0,
   },
   miniThumb: {
-    width: 42,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: PRISM_COLORS.bentoElevated,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#1C1C1E',
   },
   miniThumbPlaceholder: {
     alignItems: 'center',
@@ -188,17 +198,17 @@ const styles = StyleSheet.create({
   },
   miniMeta: {
     flex: 1,
-    gap: 2,
+    minWidth: 0,
   },
   miniTitle: {
-    color: PRISM_COLORS.textPrimary,
+    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '600',
   },
   miniSub: {
-    color: PRISM_COLORS.textMuted,
+    color: '#8E8E93',
     fontSize: 11,
-    fontWeight: '400',
+    marginTop: 1,
   },
   miniControlBtn: {
     width: 30,
@@ -209,65 +219,40 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   miniCloseBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  splitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+  dockWrap: {
+    width: '100%',
   },
   tabBarCapsule: {
-    flex: 1,
-    height: 54,
-    borderRadius: 27,
-    justifyContent: 'center',
-    paddingHorizontal: 6,
+    borderRadius: 9999,
+    padding: 5,
   },
   tabsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    height: 44,
   },
   tabItem: {
     flex: 1,
-    height: 44,
-    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: 6,
+    borderRadius: 9999,
     gap: 2,
-    paddingHorizontal: 2,
+    borderWidth: 0.5,
+    borderColor: 'transparent',
   },
   tabItemActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    borderColor: 'rgba(255, 255, 255, 0.22)',
   },
   tabLabel: {
-    fontSize: 10,
-    lineHeight: 12,
-    letterSpacing: 0.1,
-    textAlign: 'center',
-  },
-  searchBtnWrap: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-  },
-  searchOrb: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  searchOrbInner: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
+    fontSize: 11,
+    letterSpacing: -0.1,
   },
 });

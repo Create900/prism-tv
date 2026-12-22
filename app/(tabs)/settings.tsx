@@ -1,0 +1,615 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { PrismIcon, PrismSymbolName } from '@/components/PrismIcon';
+import { PrismPressable } from '@/components/PrismPressable';
+import { usePrismStore } from '@/store/usePrismStore';
+import { PRISM_COLORS } from '@/theme/prismTheme';
+import { Category, SmoothMotionMode, UiAnimationMode } from '@/types/iptv';
+import {
+  deleteProfileAndData,
+  getAllCategoriesForProfile,
+  listCategoryFlagsForBackup,
+  listWatchProgress,
+  updateCategoryFlags,
+} from '@/db/database';
+import { syncUnifiedProvider } from '@/providers/unifiedSync';
+import { exportPrismBackup, importPrismBackup } from '@/services/backupService';
+
+const MOTION_OPTIONS: Array<{ key: SmoothMotionMode; label: string }> = [
+  { key: 'off', label: 'Doğal' },
+  { key: 'smooth60', label: '60 FPS' },
+  { key: 'cinema120', label: '120Hz' },
+];
+
+const USER_AGENTS = [
+  'VLC/3.0.20 LibVLC',
+  'IPTVSmartersPlayer/4.0',
+  'MAG254/Stalker',
+  'AppleCoreMedia/1.0 (iPhone16Pro)',
+];
+
+function SettingsBadge({
+  icon,
+  bg,
+  iconColor = '#FFFFFF',
+}: {
+  icon: PrismSymbolName;
+  bg: string;
+  iconColor?: string;
+}) {
+  return (
+    <View style={[styles.iconBadge, { backgroundColor: bg }]}>
+      <PrismIcon name={icon} size={15} color={iconColor} weight="semibold" />
+    </View>
+  );
+}
+
+export default function SettingsScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const {
+    profiles,
+    activeProfileId,
+    favorites,
+    yadif2xEnabled,
+    smoothMotionMode,
+    uiAnimationMode,
+    liveFormat,
+    userAgent,
+    openSubtitlesApiKey,
+    toggleYadif2x,
+    setSmoothMotionMode,
+    setUiAnimationMode,
+    setLiveFormat,
+    setUserAgent,
+    setOpenSubtitlesApiKey,
+    refreshProfiles,
+    hydrate,
+    setActiveProfileId,
+    bumpCatalogVersion,
+  } = usePrismStore();
+
+  const [cats, setCats] = useState<Category[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
+  const [expandedPanel, setExpandedPanel] = useState<
+    null | 'account' | 'engine' | 'format' | 'backup' | 'categories'
+  >(null);
+
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
+
+  useEffect(() => {
+    if (!activeProfileId) {
+      setCats([]);
+      return;
+    }
+    getAllCategoriesForProfile(activeProfileId).then(setCats).catch(() => {});
+  }, [activeProfileId]);
+
+  const handleResync = async () => {
+    const state = usePrismStore.getState();
+    const targetProfile =
+      state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0] ?? null;
+    if (!targetProfile) return;
+    setSyncing(true);
+    try {
+      const res = await syncUnifiedProvider(
+        { ...targetProfile, userAgent: state.userAgent },
+        state.liveFormat,
+        (lbl) => setSyncMsg(lbl)
+      );
+      await refreshProfiles();
+      setCats(await getAllCategoriesForProfile(targetProfile.id));
+      bumpCatalogVersion();
+      Alert.alert(
+        'Güncellendi',
+        `${res.liveCount.toLocaleString('tr-TR')} Kanal · ${res.movieCount.toLocaleString('tr-TR')} Film · ${res.seriesCount.toLocaleString('tr-TR')} Dizi`
+      );
+    } catch (e: any) {
+      Alert.alert('Senkronizasyon hatası', e?.message || 'Sunucuya bağlanılamadı.');
+    } finally {
+      setSyncing(false);
+      setSyncMsg('');
+    }
+  };
+
+  const handleDeleteProfile = (id: string, name: string) => {
+    Alert.alert('Hesabı sil', `${name} ve yerel listesi silinsin mi?`, [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Sil',
+        style: 'destructive',
+        onPress: async () => {
+          await deleteProfileAndData(id);
+          await refreshProfiles();
+        },
+      },
+    ]);
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      const [flags, watchProgress] = await Promise.all([
+        listCategoryFlagsForBackup(),
+        listWatchProgress(500),
+      ]);
+      const file = await exportPrismBackup({
+        profiles,
+        activeProfileId: activeProfileId ?? undefined,
+        hiddenCategoryIds: flags.hiddenCategoryIds,
+        lockedCategoryIds: flags.lockedCategoryIds,
+        favorites,
+        watchProgress,
+        preferences: {
+          userAgent,
+          yadif2xEnabled,
+          smoothMotionMode,
+          uiAnimationMode,
+          liveFormat,
+          openSubtitlesApiKey,
+        },
+      });
+      Alert.alert('Yedek oluşturuldu', `${file} dışa aktarıldı.`);
+    } catch (e: any) {
+      Alert.alert('Yedekleme hatası', e?.message || 'Yedek alınamadı.');
+    }
+  };
+
+  const handleImportBackup = async () => {
+    try {
+      const payload = await importPrismBackup();
+      if (!payload) return;
+      const flags = await listCategoryFlagsForBackup();
+      const prog = await listWatchProgress(10);
+      await hydrate();
+      Alert.alert(
+        'Yedek yüklendi',
+        `${payload.profiles.length} profil, ${flags.hiddenCategoryIds.length} gizli kategori, ${prog.length} izleme kaydı aktarıldı.`
+      );
+    } catch (e: any) {
+      Alert.alert('İçe aktarma hatası', e?.message || 'Dosya okunamadı.');
+    }
+  };
+
+  const togglePanel = (key: NonNullable<typeof expandedPanel>) => {
+    Haptics.selectionAsync().catch(() => {});
+    setExpandedPanel((prev) => (prev === key ? null : key));
+  };
+
+  const motionLabel =
+    MOTION_OPTIONS.find((m) => m.key === smoothMotionMode)?.label ?? '60 FPS';
+  const animEnabled = uiAnimationMode !== 'off';
+
+  return (
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: Math.max(insets.top + 8, 24) },
+      ]}
+      showsVerticalScrollIndicator={false}
+    >
+      <Text style={styles.largeTitle}>Ayarlar</Text>
+
+      {/* Group 1: IPTV Hesabı */}
+      <View style={styles.group}>
+        <PrismPressable style={styles.row} onPress={() => togglePanel('account')}>
+          <View style={styles.rowLeft}>
+            <SettingsBadge icon="person.crop.circle" bg={PRISM_COLORS.iosBlue} />
+            <Text style={styles.rowLabel}>IPTV Hesabı</Text>
+          </View>
+          <View style={styles.rowRight}>
+            <Text style={styles.rowValue} numberOfLines={1}>
+              {activeProfile ? `${activeProfile.type.toUpperCase()} Aktif` : 'Bağlı Değil'}
+            </Text>
+            <PrismIcon name="chevron.right" size={14} color={PRISM_COLORS.textSecondary} />
+          </View>
+        </PrismPressable>
+
+        {expandedPanel === 'account' ? (
+          <View style={styles.expandedArea}>
+            {profiles.map((p) => {
+              const isAct = p.id === activeProfileId;
+              return (
+                <PrismPressable
+                  key={p.id}
+                  style={styles.subRow}
+                  onPress={() => setActiveProfileId(p.id)}
+                  onLongPress={() => handleDeleteProfile(p.id, p.name)}
+                >
+                  <Text style={[styles.subText, isAct && { color: '#FFFFFF', fontWeight: '600' }]}>
+                    {p.name} ({p.type.toUpperCase()})
+                  </Text>
+                  {isAct ? (
+                    <PrismIcon name="checkmark" size={14} color={PRISM_COLORS.iosBlue} />
+                  ) : null}
+                </PrismPressable>
+              );
+            })}
+            <View style={styles.inlineActions}>
+              <PrismPressable
+                style={styles.inlinePill}
+                onPress={handleResync}
+                disabled={syncing || !activeProfile}
+              >
+                {syncing ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <PrismIcon name="arrow.triangle.2.circlepath" size={14} color="#FFFFFF" />
+                )}
+                <Text style={styles.inlinePillText}>
+                  {syncing ? syncMsg || 'Senkronize ediliyor...' : 'Listeyi Yenile'}
+                </Text>
+              </PrismPressable>
+              <PrismPressable
+                style={styles.inlinePill}
+                onPress={() => router.push('/onboarding')}
+              >
+                <PrismIcon name="plus" size={14} color="#FFFFFF" />
+                <Text style={styles.inlinePillText}>Hesap Ekle</Text>
+              </PrismPressable>
+            </View>
+          </View>
+        ) : null}
+      </View>
+
+      {/* Group 2: Playback & Engine */}
+      <View style={styles.group}>
+        <PrismPressable style={styles.row} onPress={() => togglePanel('engine')}>
+          <View style={styles.rowLeft}>
+            <SettingsBadge icon="play.fill" bg={PRISM_COLORS.iosIndigo} />
+            <Text style={styles.rowLabel}>Video Motoru & 60 FPS</Text>
+          </View>
+          <View style={styles.rowRight}>
+            <Text style={styles.rowValue}>{motionLabel}</Text>
+            <PrismIcon name="chevron.right" size={14} color={PRISM_COLORS.textSecondary} />
+          </View>
+        </PrismPressable>
+
+        {expandedPanel === 'engine' ? (
+          <View style={styles.expandedArea}>
+            <View style={styles.chipRow}>
+              {MOTION_OPTIONS.map((opt) => {
+                const active = smoothMotionMode === opt.key;
+                return (
+                  <PrismPressable
+                    key={opt.key}
+                    style={[styles.miniChip, active && styles.miniChipActive]}
+                    onPress={() => setSmoothMotionMode(opt.key)}
+                  >
+                    <Text style={[styles.miniChipText, active && { color: '#000000' }]}>
+                      {opt.label}
+                    </Text>
+                  </PrismPressable>
+                );
+              })}
+            </View>
+            <View style={styles.subRow}>
+              <Text style={styles.subText}>YADIF 2x Deinterlace (50i → 50p)</Text>
+              <Switch
+                value={yadif2xEnabled}
+                onValueChange={toggleYadif2x}
+                trackColor={{ false: PRISM_COLORS.bentoPressed, true: PRISM_COLORS.iosGreen }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+          </View>
+        ) : null}
+
+        <PrismPressable style={[styles.row, styles.rowBorder]} onPress={() => togglePanel('format')}>
+          <View style={styles.rowLeft}>
+            <SettingsBadge icon="antenna.radiowaves.left.and.right" bg={PRISM_COLORS.bentoPressed} />
+            <Text style={styles.rowLabel}>Akış Formatı</Text>
+          </View>
+          <View style={styles.rowRight}>
+            <Text style={styles.rowValue}>{liveFormat === 'ts' ? 'MPEG-TS' : 'HLS'}</Text>
+            <PrismIcon name="chevron.right" size={14} color={PRISM_COLORS.textSecondary} />
+          </View>
+        </PrismPressable>
+
+        {expandedPanel === 'format' ? (
+          <View style={styles.expandedArea}>
+            <View style={styles.chipRow}>
+              {(['ts', 'm3u8'] as const).map((fmt) => {
+                const active = liveFormat === fmt;
+                return (
+                  <PrismPressable
+                    key={fmt}
+                    style={[styles.miniChip, active && styles.miniChipActive]}
+                    onPress={() => setLiveFormat(fmt)}
+                  >
+                    <Text style={[styles.miniChipText, active && { color: '#000000' }]}>
+                      {fmt === 'ts' ? 'MPEG-TS (.ts)' : 'HLS (.m3u8)'}
+                    </Text>
+                  </PrismPressable>
+                );
+              })}
+            </View>
+            <Text style={styles.subHint}>User-Agent:</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.chipRow}>
+                {USER_AGENTS.map((ua) => {
+                  const active = userAgent === ua;
+                  return (
+                    <PrismPressable
+                      key={ua}
+                      style={[styles.miniChip, active && styles.miniChipActive]}
+                      onPress={() => setUserAgent(ua)}
+                    >
+                      <Text style={[styles.miniChipText, active && { color: '#000000' }]}>
+                        {ua.split('/')[0]}
+                      </Text>
+                    </PrismPressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          </View>
+        ) : null}
+
+        <View style={[styles.row, styles.rowBorder]}>
+          <View style={styles.rowLeft}>
+            <SettingsBadge icon="sparkles" bg={PRISM_COLORS.iosBlue} />
+            <Text style={styles.rowLabel}>Animasyonlar</Text>
+          </View>
+          <Switch
+            value={animEnabled}
+            onValueChange={(val) => {
+              const mode: UiAnimationMode = val ? 'subtle' : 'off';
+              setUiAnimationMode(mode);
+            }}
+            trackColor={{ false: PRISM_COLORS.bentoPressed, true: PRISM_COLORS.iosGreen }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+      </View>
+
+      {/* Group 3: Security, Categories & Backup */}
+      <View style={styles.group}>
+        <PrismPressable style={styles.row} onPress={() => togglePanel('categories')}>
+          <View style={styles.rowLeft}>
+            <SettingsBadge icon="lock.fill" bg={PRISM_COLORS.iosGreen} iconColor="#000000" />
+            <Text style={styles.rowLabel}>Kategoriler & Face ID</Text>
+          </View>
+          <View style={styles.rowRight}>
+            <Text style={styles.rowValue}>{cats.length} Kategori</Text>
+            <PrismIcon name="chevron.right" size={14} color={PRISM_COLORS.textSecondary} />
+          </View>
+        </PrismPressable>
+
+        {expandedPanel === 'categories' ? (
+          <View style={styles.expandedArea}>
+            <TextInput
+              value={openSubtitlesApiKey}
+              onChangeText={setOpenSubtitlesApiKey}
+              placeholder="OpenSubtitles API Key (isteğe bağlı)"
+              placeholderTextColor={PRISM_COLORS.textSecondary}
+              style={styles.apiInput}
+            />
+            {cats.slice(0, 12).map((c) => (
+              <View key={c.id} style={styles.subRow}>
+                <Text style={styles.subText} numberOfLines={1}>
+                  {c.name}
+                </Text>
+                <View style={styles.inlineActions}>
+                  <PrismPressable
+                    onPress={async () => {
+                      await updateCategoryFlags(c.id, { isHidden: !c.isHidden });
+                      setCats(await getAllCategoriesForProfile(activeProfileId!));
+                      bumpCatalogVersion();
+                    }}
+                  >
+                    <Text style={styles.flagLink}>{c.isHidden ? 'Gizli' : 'Görünür'}</Text>
+                  </PrismPressable>
+                  <PrismPressable
+                    onPress={async () => {
+                      await updateCategoryFlags(c.id, { isLocked: !c.isLocked });
+                      setCats(await getAllCategoriesForProfile(activeProfileId!));
+                      bumpCatalogVersion();
+                    }}
+                  >
+                    <Text style={styles.flagLink}>{c.isLocked ? 'Kilitli' : 'Açık'}</Text>
+                  </PrismPressable>
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        <PrismPressable style={[styles.row, styles.rowBorder]} onPress={() => togglePanel('backup')}>
+          <View style={styles.rowLeft}>
+            <SettingsBadge icon="externaldrive.fill" bg={PRISM_COLORS.iosBlue} />
+            <Text style={styles.rowLabel}>Yedekleme</Text>
+          </View>
+          <View style={styles.rowRight}>
+            <Text style={styles.rowValue}>Yerel / iCloud</Text>
+            <PrismIcon name="chevron.right" size={14} color={PRISM_COLORS.textSecondary} />
+          </View>
+        </PrismPressable>
+
+        {expandedPanel === 'backup' ? (
+          <View style={styles.expandedArea}>
+            <View style={styles.inlineActions}>
+              <PrismPressable style={styles.inlinePill} onPress={handleExportBackup}>
+                <PrismIcon name="square.and.arrow.up" size={14} color="#FFFFFF" />
+                <Text style={styles.inlinePillText}>Yedek Al</Text>
+              </PrismPressable>
+              <PrismPressable style={styles.inlinePill} onPress={handleImportBackup}>
+                <PrismIcon name="doc.text" size={14} color="#FFFFFF" />
+                <Text style={styles.inlinePillText}>Yedek Yükle</Text>
+              </PrismPressable>
+            </View>
+          </View>
+        ) : null}
+      </View>
+
+      {activeProfile ? (
+        <View style={styles.group}>
+          <PrismPressable
+            style={styles.row}
+            onPress={() => handleDeleteProfile(activeProfile.id, activeProfile.name)}
+          >
+            <Text style={styles.destructiveText}>Aktif Hesabı Kaldır</Text>
+          </PrismPressable>
+        </View>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: PRISM_COLORS.oledBlack,
+  },
+  content: {
+    paddingHorizontal: 16,
+    paddingBottom: 124,
+    gap: 22,
+  },
+  largeTitle: {
+    fontSize: 32,
+    lineHeight: 38,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    color: '#FFFFFF',
+  },
+  group: {
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  row: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  rowBorder: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: PRISM_COLORS.bentoPressed,
+  },
+  rowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  iconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowLabel: {
+    fontSize: 15,
+    fontWeight: '400',
+    color: '#FFFFFF',
+  },
+  rowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: '45%',
+  },
+  rowValue: {
+    fontSize: 15,
+    color: PRISM_COLORS.textSecondary,
+  },
+  expandedArea: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: PRISM_COLORS.bentoPressed,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 10,
+    backgroundColor: 'rgba(0, 0, 0, 0.25)',
+  },
+  subRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 4,
+  },
+  subText: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 13,
+    flex: 1,
+  },
+  subHint: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 12,
+  },
+  inlineActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  inlinePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: PRISM_COLORS.bentoPressed,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 9999,
+  },
+  inlinePillText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  miniChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 9999,
+    backgroundColor: PRISM_COLORS.bentoPressed,
+  },
+  miniChipActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  miniChipText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  apiInput: {
+    backgroundColor: PRISM_COLORS.surfaceCard,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    color: '#FFFFFF',
+    fontSize: 13,
+  },
+  flagLink: {
+    color: PRISM_COLORS.iosBlue,
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  destructiveText: {
+    color: PRISM_COLORS.liveRed,
+    fontSize: 15,
+    fontWeight: '500',
+  },
+});

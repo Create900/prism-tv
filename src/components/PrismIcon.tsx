@@ -1,0 +1,138 @@
+import React from 'react';
+import { Platform, StyleProp, ViewStyle } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { SymbolView, type SFSymbol, type SymbolWeight } from 'expo-symbols';
+
+export type PrismSymbolName =
+  | 'tv'
+  | 'tv.fill'
+  | 'film'
+  | 'film.fill'
+  | 'square.stack.3d.up'
+  | 'square.stack.3d.up.fill'
+  | 'arrow.down.circle'
+  | 'arrow.down.circle.fill'
+  | 'gearshape'
+  | 'gearshape.fill'
+  | 'play.fill'
+  | 'pause.fill'
+  | 'plus'
+  | 'checkmark'
+  | 'magnifyingglass'
+  | 'xmark'
+  | 'chevron.left'
+  | 'chevron.right'
+  | 'chevron.down'
+  | 'heart'
+  | 'heart.fill'
+  | 'pip'
+  | 'airplayvideo'
+  | 'rectangle.grid.2x2'
+  | 'captions.bubble'
+  | 'captions.bubble.fill'
+  | 'speaker.wave.2'
+  | 'speaker.wave.2.fill'
+  | 'aspectratio'
+  | 'forward.end.fill'
+  | 'gobackward.15'
+  | 'goforward.15'
+  | 'person.crop.circle'
+  | 'person.2.fill'
+  | 'play.rectangle.fill'
+  | 'externaldrive.fill'
+  | 'lock.fill'
+  | 'arrow.triangle.2.circlepath'
+  | 'trash'
+  | 'square.and.arrow.up'
+  | 'doc.text'
+  | 'antenna.radiowaves.left.and.right'
+  | 'globe'
+  | 'sparkles'
+  | 'iphone';
+
+const WEB_ICON_MAP: Record<PrismSymbolName, keyof typeof Ionicons.glyphMap> = {
+  tv: 'tv-outline',
+  'tv.fill': 'tv',
+  film: 'film-outline',
+  'film.fill': 'film',
+  'square.stack.3d.up': 'albums-outline',
+  'square.stack.3d.up.fill': 'albums',
+  'arrow.down.circle': 'arrow-down-circle-outline',
+  'arrow.down.circle.fill': 'arrow-down-circle',
+  gearshape: 'settings-outline',
+  'gearshape.fill': 'settings',
+  'play.fill': 'play',
+  'pause.fill': 'pause',
+  plus: 'add',
+  checkmark: 'checkmark',
+  magnifyingglass: 'search',
+  xmark: 'close',
+  'chevron.left': 'chevron-back',
+  'chevron.right': 'chevron-forward',
+  'chevron.down': 'chevron-down',
+  heart: 'heart-outline',
+  'heart.fill': 'heart',
+  pip: 'browsers-outline',
+  airplayvideo: 'tv-outline',
+  'rectangle.grid.2x2': 'grid-outline',
+  'captions.bubble': 'chatbox-ellipses-outline',
+  'captions.bubble.fill': 'chatbox-ellipses',
+  'speaker.wave.2': 'volume-high-outline',
+  'speaker.wave.2.fill': 'volume-high',
+  aspectratio: 'scan-outline',
+  'forward.end.fill': 'play-skip-forward',
+  'gobackward.15': 'play-back',
+  'goforward.15': 'play-forward',
+  'person.crop.circle': 'person-circle-outline',
+  'person.2.fill': 'people',
+  'play.rectangle.fill': 'play-circle',
+  'externaldrive.fill': 'hardware-chip',
+  'lock.fill': 'lock-closed',
+  'arrow.triangle.2.circlepath': 'sync',
+  trash: 'trash-outline',
+  'square.and.arrow.up': 'share-outline',
+  'doc.text': 'document-text-outline',
+  'antenna.radiowaves.left.and.right': 'radio-outline',
+  globe: 'globe-outline',
+  sparkles: 'sparkles-outline',
+  iphone: 'phone-portrait-outline',
+};
+
+interface PrismIconProps {
+  name: PrismSymbolName;
+  size?: number;
+  color?: string;
+  weight?: SymbolWeight;
+  style?: StyleProp<ViewStyle>;
+}
+
+export function PrismIcon({
+  name,
+  size = 20,
+  color = '#FFFFFF',
+  weight = 'medium',
+  style,
+}: PrismIconProps) {
+  if (Platform.OS === 'ios') {
+    return (
+      <SymbolView
+        name={name as SFSymbol}
+        size={size}
+        tintColor={color}
+        weight={weight}
+        type="monochrome"
+        resizeMode="scaleAspectFit"
+        style={[{ width: size, height: size }, style]}
+      />
+    );
+  }
+
+  return (
+    <Ionicons
+      name={WEB_ICON_MAP[name] ?? 'ellipse'}
+      size={size}
+      color={color}
+      style={style as never}
+    />
+  );
+}

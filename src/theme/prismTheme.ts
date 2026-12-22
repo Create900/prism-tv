@@ -1,55 +1,59 @@
 import { StyleSheet, ViewStyle } from 'react-native';
 
 /**
- * Apple iOS Native Dark Design Tokens
- * Pure OLED black (#000000), neutral graphite surfaces (#111113, #1C1C1E, #2C2C2E),
- * pure white (#FFFFFF) primary actions, and hairline dividers.
+ * PrismTV — Native iOS 26 OLED Design Tokens (Synced with Stitch Design System)
+ * Pure OLED black (#000000), tonal graphite surfaces (#161618, #1C1C1E, #2C2C2E),
+ * crisp white (#FFFFFF) primary actions, and authentic iOS semantic accents.
  */
 export const PRISM_COLORS = {
-  // Pure OLED & Neutral Graphite Surfaces
+  // Pure OLED & Tonal Graphite Surfaces
   oledBlack: '#000000',
-  bentoBase: '#111113',
+  surfaceCard: '#161618',
+  bentoBase: '#161618',
   bentoElevated: '#1C1C1E',
   bentoPressed: '#2C2C2E',
 
-  // Legacy aliases mapped cleanly to neutral graphite
-  prismVoid: '#111113',
-  prismSurface: '#111113',
+  // Aliases
+  prismVoid: '#000000',
+  prismSurface: '#161618',
   prismElevated: '#1C1C1E',
 
-  // Neutral Primary Accent (No beige/gold/yellow)
+  // Primary Accent
   titanium: '#FFFFFF',
   titaniumBright: '#FFFFFF',
-  titaniumMuted: 'rgba(255, 255, 255, 0.12)',
-  titaniumBorder: 'rgba(255, 255, 255, 0.14)',
+  titaniumMuted: 'rgba(255, 255, 255, 0.14)',
+  titaniumBorder: 'rgba(255, 255, 255, 0.20)',
 
   // High-Contrast Text & Icons
   textPrimary: '#FFFFFF',
-  textSecondary: 'rgba(255, 255, 255, 0.68)',
-  textMuted: 'rgba(255, 255, 255, 0.44)',
+  textSecondary: '#8E8E93',
+  textMuted: 'rgba(142, 142, 147, 0.72)',
   iconActive: '#FFFFFF',
-  iconInactive: 'rgba(255, 255, 255, 0.52)',
+  iconInactive: '#8E8E93',
 
-  // Hairline Dividers & Subtle Surfaces
-  bentoBorder: 'rgba(255, 255, 255, 0.08)',
-  bentoBorderStrong: 'rgba(255, 255, 255, 0.14)',
-  crystalBorder: 'rgba(255, 255, 255, 0.08)',
-  crystalBorderTop: 'rgba(255, 255, 255, 0.12)',
-  crystalBorderLeft: 'rgba(255, 255, 255, 0.08)',
-  crystalBorderSubtle: 'rgba(255, 255, 255, 0.06)',
+  // Hairline Dividers & Liquid Glass Rims
+  bentoBorder: 'rgba(255, 255, 255, 0.12)',
+  bentoBorderStrong: 'rgba(255, 255, 255, 0.20)',
+  crystalBorder: 'rgba(255, 255, 255, 0.16)',
+  crystalBorderTop: 'rgba(255, 255, 255, 0.22)',
+  crystalBorderLeft: 'rgba(255, 255, 255, 0.14)',
+  crystalBorderSubtle: 'rgba(255, 255, 255, 0.08)',
 
-  // Semantic Status (used strictly for live/status indicators)
+  // iOS System Semantic Accents
   liveRed: '#FF3B30',
+  iosBlue: '#0A84FF',
+  iosGreen: '#30D158',
+  iosIndigo: '#5E5CE6',
   emeraldOk: '#30D158',
   warmAmber: '#FFFFFF',
   rubyCrimson: '#FF3B30',
-  iceBlue: '#FFFFFF',
+  iceBlue: '#0A84FF',
   goldStar: '#FFFFFF',
 } as const;
 
 export const BENTO_CARD_STYLE: ViewStyle = {
-  backgroundColor: PRISM_COLORS.bentoBase,
-  borderRadius: 16,
+  backgroundColor: PRISM_COLORS.surfaceCard,
+  borderRadius: 12,
 };
 
 export const BENTO_ELEVATED_STYLE: ViewStyle = {
@@ -59,7 +63,7 @@ export const BENTO_ELEVATED_STYLE: ViewStyle = {
 
 export const PRISM_CRYSTAL_FACET_BORDER: ViewStyle = {
   borderWidth: StyleSheet.hairlineWidth,
-  borderColor: PRISM_COLORS.bentoBorder,
+  borderColor: PRISM_COLORS.crystalBorder,
 };
 
 export const PRISM_CARD_STYLE: ViewStyle = BENTO_CARD_STYLE;

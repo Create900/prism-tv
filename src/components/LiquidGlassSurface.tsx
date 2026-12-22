@@ -69,12 +69,12 @@ export function LiquidGlassSurface({
   if (Platform.OS === 'ios') {
     return (
       <BlurView
-        intensity={60}
+        intensity={65}
         tint="systemChromeMaterialDark"
         style={[
           styles.clip,
           styles.rim,
-          { backgroundColor: 'rgba(28, 28, 30, 0.78)' },
+          { backgroundColor: tintColor || 'rgba(22, 22, 24, 0.72)' },
           style,
         ]}
       >
@@ -112,23 +112,33 @@ export function LiquidGlassContainer({
   return <View style={style}>{children}</View>;
 }
 
+const webBlurStyle =
+  Platform.OS === 'web'
+    ? ({
+        backdropFilter: 'blur(24px) saturate(160%)',
+        WebkitBackdropFilter: 'blur(24px) saturate(160%)',
+        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
+      } as ViewStyle)
+    : {};
+
 const styles = StyleSheet.create({
   clip: {
     overflow: 'hidden',
   },
   rim: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: PRISM_COLORS.bentoBorder,
+    borderWidth: 0.5,
+    borderColor: PRISM_COLORS.bentoBorderStrong,
   },
   webSurface: {
-    backgroundColor: 'rgba(28, 28, 30, 0.88)',
-    borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(22, 22, 24, 0.72)',
+    borderWidth: 0.5,
     borderColor: PRISM_COLORS.bentoBorderStrong,
+    ...webBlurStyle,
   },
   opaqueFallback: {
     overflow: 'hidden',
     backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 0.5,
     borderColor: PRISM_COLORS.bentoBorder,
   },
 });

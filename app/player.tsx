@@ -2,8 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Animated,
-  Easing,
   GestureResponderEvent,
   LayoutChangeEvent,
   Platform,
@@ -16,12 +14,13 @@ import {
 import { useEventListener } from 'expo';
 import { useKeepAwake } from 'expo-keep-awake';
 import { VideoAirPlayButton, VideoView, useVideoPlayer } from 'expo-video';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import * as Haptics from 'expo-haptics';
 import { PrismVlcView, PrismVlcViewRef, VlcTrack } from '../modules/prism-vlc';
+import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS } from '@/theme/prismTheme';
@@ -56,6 +55,7 @@ export default function PlayerScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const vlcRef = useRef<PrismVlcViewRef>(null);
+  const videoViewRef = useRef<VideoView>(null);
   const progressRef = useRef({ currentTime: 0, duration: 0 });
   const lastSavedRef = useRef(0);
   const didInitialSeekRef = useRef<string | null>(null);
@@ -95,9 +95,7 @@ export default function PlayerScreen() {
   } | null>(null);
 
   const [hudVisible, setHudVisible] = useState(true);
-  const [locked, setLocked] = useState(false);
-  const [zappingOpen, setZappingOpen] = useState(false);
-  const [subPanelOpen, setSubPanelOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [isBuffering, setIsBuffering] = useState(true);
   const [aspectMode, setAspectMode] = useState<AspectMode>('contain');
   const [progressState, setProgressState] = useState({ currentTime: 0, duration: 0 });
@@ -108,30 +106,6 @@ export default function PlayerScreen() {
   const [subIdx, setSubIdx] = useState<number | undefined>(undefined);
   const [subResults, setSubResults] = useState<OpenSubtitleResult[]>([]);
   const [subLoading, setSubLoading] = useState(false);
-
-  const bufferSpin = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (!isBuffering) {
-      bufferSpin.stopAnimation();
-      return;
-    }
-    bufferSpin.setValue(0);
-    const loop = Animated.loop(
-      Animated.timing(bufferSpin, {
-        toValue: 1,
-        duration: 1200,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [isBuffering, bufferSpin]);
-
-  const bufferRotate = bufferSpin.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
 
   const isStalkerStream = Boolean(
     nowPlaying && (activeProfile?.type === 'stalker' || nowPlaying.id.includes('_stk_'))
@@ -337,10 +311,10 @@ export default function PlayerScreen() {
   }, [isPlaying, activeEngine, avPlayer]);
 
   useEffect(() => {
-    if (!hudVisible || !isPlaying || locked || zappingOpen || subPanelOpen) return;
+    if (!hudVisible || !isPlaying || drawerOpen) return;
     const timer = setTimeout(() => setHudVisible(false), 4500);
     return () => clearTimeout(timer);
-  }, [hudVisible, isPlaying, locked, zappingOpen, subPanelOpen, nowPlaying?.id]);
+  }, [hudVisible, isPlaying, drawerOpen, nowPlaying?.id]);
 
   const handleEngineFallback = () => {
     if (progressRef.current.currentTime > 3) {
@@ -371,11 +345,11 @@ export default function PlayerScreen() {
   };
 
   const handleOpenSubtitles = async () => {
-    setSubPanelOpen(true);
-    setZappingOpen(false);
     if (!openSubtitlesApiKey.trim()) {
-      setSubResults([]);
-      setSubLoading(false);
+      Alert.alert(
+        'OpenSubtitles',
+        'Gerçek altyazı araması için Ayarlar’dan OpenSubtitles API anahtarı girebilirsiniz.'
+      );
       return;
     }
     setSubLoading(true);
@@ -405,11 +379,6 @@ export default function PlayerScreen() {
           setActiveEngine('VLCKit');
         }
         Alert.alert('Altyazı eklendi', `${res.language} yüklendi.`);
-      } else {
-        Alert.alert(
-          'API anahtarı gerekli',
-          'Gerçek .srt indirmek için Ayarlar’dan OpenSubtitles API anahtarınızı girin.'
-        );
       }
     } catch (e: unknown) {
       Alert.alert('Altyazı hatası', e instanceof Error ? e.message : 'İndirilemedi.');
@@ -417,93 +386,100 @@ export default function PlayerScreen() {
   };
 
   const handleSeek = (deltaSec: number) => {
+    Haptics.selectionAsync().catch(() => {});
     if (activeEngine === 'AVPlayer') {
       avPlayer.seekBy(deltaSec);
-    } else {
-      const next = Math.max(0, progressRef.current.currentTime + deltaSec);
-      progressRef.current.currentTime = next;
-      setProgressState((prev) => ({ ...prev, currentTime: next }));
-      vlcRef.current?.seekTo(next).catch(() => {});
+    } else if (progressState.duration > 0) {
+      const next = Math.max(0, Math.min(progressState.duration, progressState.currentTime + deltaSec));
+      vlcRef.current?.seekTo(next);
     }
-  };
-
-  const handleSeekToAbsolute = (targetSec: number) => {
-    const clamped = Math.max(0, Math.min(targetSec, progressState.duration || targetSec));
-    if (activeEngine === 'AVPlayer') {
-      avPlayer.currentTime = clamped;
-    } else {
-      vlcRef.current?.seekTo(clamped).catch(() => {});
-    }
-    progressRef.current.currentTime = clamped;
-    setProgressState((prev) => ({ ...prev, currentTime: clamped }));
   };
 
   const handleScrubPress = (e: GestureResponderEvent) => {
     const w = seekBarWidthRef.current;
     if (w <= 0 || progressState.duration <= 0) return;
     const ratio = Math.max(0, Math.min(1, e.nativeEvent.locationX / w));
-    handleSeekToAbsolute(ratio * progressState.duration);
+    if (activeEngine === 'AVPlayer') {
+      avPlayer.currentTime = ratio * progressState.duration;
+    } else {
+      vlcRef.current?.seekTo(ratio * progressState.duration);
+    }
   };
 
-  const cycleAspectMode = () => {
-    const nextIdx = (ASPECT_MODES.indexOf(aspectMode) + 1) % ASPECT_MODES.length;
-    setAspectMode(ASPECT_MODES[nextIdx]);
+  const handleCycleAspect = () => {
+    Haptics.selectionAsync().catch(() => {});
+    const idx = ASPECT_MODES.indexOf(aspectMode);
+    setAspectMode(ASPECT_MODES[(idx + 1) % ASPECT_MODES.length]);
   };
 
-  const isVod = nowPlaying.kind !== 'live';
-  const seekProgressPct =
-    isVod && progressState.duration > 0
-      ? Math.min(100, Math.max(0, (progressState.currentTime / progressState.duration) * 100))
+  const handlePiP = async () => {
+    Haptics.selectionAsync().catch(() => {});
+    if (activeEngine === 'AVPlayer' && videoViewRef.current) {
+      try {
+        await videoViewRef.current.startPictureInPicture();
+      } catch {}
+    } else {
+      Alert.alert('Resim İçinde Resim', 'PiP modu yalnızca AVPlayer akışlarında desteklenir.');
+    }
+  };
+
+  const isLive = nowPlaying.kind === 'live';
+  const progressRatio =
+    !isLive && progressState.duration > 0
+      ? Math.max(0, Math.min(1, progressState.currentTime / progressState.duration))
       : 0;
+  const elapsedLabel = isLive ? 'CANLI' : fmtTime(progressState.currentTime);
+  const remainingLabel =
+    isLive || progressState.duration <= 0
+      ? 'Canlı Yayın'
+      : `-${fmtTime(Math.max(0, progressState.duration - progressState.currentTime))}`;
+
+  const fpsBadge =
+    smoothMotionMode === 'cinema120'
+      ? '120Hz'
+      : smoothMotionMode === 'smooth60'
+        ? '60 FPS'
+        : 'Doğal';
+
+  const quickChannels = activePlaylist.slice(0, 6);
 
   return (
     <View style={styles.root}>
-      {activeEngine === 'AVPlayer' ? (
+      {/* Native Video Surface */}
+      {activeEngine === 'AVPlayer' && avPlayerSource ? (
         <VideoView
-          style={StyleSheet.absoluteFill}
+          ref={videoViewRef}
           player={avPlayer}
-          allowsPictureInPicture
-          startsPictureInPictureAutomatically
+          style={StyleSheet.absoluteFill}
           contentFit={aspectMode === 'fill' ? 'cover' : 'contain'}
           nativeControls={false}
+          allowsPictureInPicture
         />
-      ) : (
+      ) : sourceUrl ? (
         <PrismVlcView
           ref={vlcRef}
           style={StyleSheet.absoluteFill}
           sourceUrl={sourceUrl}
+          paused={!isPlaying}
+          aspectRatio={aspectMode}
           userAgent={sourceHeaders?.['User-Agent'] || userAgent}
           httpHeaders={sourceHeaders}
-          paused={!isPlaying || !sourceUrl}
-          aspectRatio={aspectMode}
           deinterlaceYadif2x={yadif2xEnabled}
-          smoothMotion={smoothMotionMode !== 'off'}
           smoothMotionMode={smoothMotionMode}
-          externalSubtitleUri={externalSubtitleUri}
-          subtitleDelayMs={subtitleDelayMs}
           audioTrackIndex={audioIdx}
           subtitleTrackIndex={subIdx}
-          onLoad={() => {
-            setIsBuffering(false);
-            const targetSeek = pendingSeekRef.current;
-            if (targetSeek > 10 && didInitialSeekRef.current !== nowPlaying.id) {
-              didInitialSeekRef.current = nowPlaying.id;
-              vlcRef.current?.seekTo(targetSeek).catch(() => {});
-            }
+          externalSubtitleUri={externalSubtitleUri ?? undefined}
+          subtitleDelayMs={subtitleDelayMs}
+          onLoad={() => setIsBuffering(false)}
+          onTracksLoaded={(e) => {
+            setAudioTracks(e.nativeEvent.audioTracks ?? []);
+            setSubTracks(e.nativeEvent.subtitleTracks ?? []);
           }}
-          onProgress={(ev) => {
-            const { currentTime, duration } = ev.nativeEvent;
-            progressRef.current = { currentTime, duration };
-            setProgressState({ currentTime, duration });
-            const now = Date.now();
-            if (isVod && now - lastSavedRef.current > 5000 && currentTime > 15) {
-              lastSavedRef.current = now;
-              persistProgress(nowPlaying, currentTime, duration, false);
-            }
-          }}
-          onTracksLoaded={(ev) => {
-            setAudioTracks(ev.nativeEvent.audioTracks || []);
-            setSubTracks(ev.nativeEvent.subtitleTracks || []);
+          onProgress={(e) => {
+            const ct = e.nativeEvent.currentTime;
+            const dur = e.nativeEvent.duration;
+            progressRef.current = { currentTime: ct, duration: dur };
+            setProgressState({ currentTime: ct, duration: dur });
           }}
           onError={() => {
             setIsBuffering(false);
@@ -513,253 +489,412 @@ export default function PlayerScreen() {
             }
           }}
         />
-      )}
+      ) : null}
 
+      {/* Tap to toggle HUD */}
       <Pressable
         style={StyleSheet.absoluteFill}
         onPress={() => {
-          if (locked) return;
-          setHudVisible((v) => !v);
+          if (drawerOpen) setDrawerOpen(false);
+          else setHudVisible((v) => !v);
         }}
       />
 
       {isBuffering ? (
         <View style={styles.bufferOverlay} pointerEvents="none">
-          <Animated.View style={[styles.bufferRing, { transform: [{ rotate: bufferRotate }] }]} />
-          <Text style={styles.bufferText}>Yükleniyor...</Text>
+          <ActivityIndicator color="#FFFFFF" size="large" />
         </View>
       ) : null}
 
-      {hudVisible && !locked ? (
-        <LinearGradient
-          colors={['rgba(0,0,0,0.72)', 'rgba(0,0,0,0)']}
-          style={[styles.topOverlay, { paddingTop: insets.top + 12 }]}
+      {/* HUD Overlay */}
+      {hudVisible && !drawerOpen ? (
+        <View
+          style={[
+            styles.hudLayer,
+            {
+              paddingTop: Math.max(insets.top + 8, 20),
+              paddingBottom: Math.max(insets.bottom + 12, 24),
+            },
+          ]}
           pointerEvents="box-none"
         >
-          <PrismPressable style={styles.topOrb} onPress={() => router.back()}>
-            <Ionicons name="chevron-down" size={20} color="#FFFFFF" />
-          </PrismPressable>
-
-          <View style={styles.topMeta}>
-            <Text style={styles.topTitle} numberOfLines={1}>
-              {nowPlaying.name}
-            </Text>
-            <Text style={styles.topSub} numberOfLines={1}>
-              {activeEngine} · {nowPlaying.epgNow || nowPlaying.genre || 'Canlı'}
-            </Text>
-          </View>
-
-          <View style={styles.topRightRow}>
-            {Platform.OS === 'ios' ? (
-              <VideoAirPlayButton style={styles.airplayBtn} tint="#FFFFFF" activeTint="#FFFFFF" />
-            ) : null}
-            <PrismPressable style={styles.topOrb} onPress={() => setLocked(true)}>
-              <Ionicons name="lock-open-outline" size={18} color="#FFFFFF" />
-            </PrismPressable>
-          </View>
-        </LinearGradient>
-      ) : null}
-
-      {locked ? (
-        <PrismPressable
-          style={[styles.unlockPill, { bottom: insets.bottom + 24 }]}
-          onPress={() => {
-            setLocked(false);
-            setHudVisible(true);
-          }}
-        >
-          <Ionicons name="lock-closed" size={16} color="#000000" />
-          <Text style={styles.unlockText}>Kilidi aç</Text>
-        </PrismPressable>
-      ) : null}
-
-      {hudVisible && !locked ? (
-        <View style={[styles.commandDeckHost, { bottom: Math.max(insets.bottom, 14) }]}>
-          <View style={styles.commandDeck}>
-            {isVod ? (
-              <View style={styles.seekSection}>
-                <Text style={styles.timeText}>{fmtTime(progressState.currentTime)}</Text>
-                <Pressable
-                  style={styles.seekTouch}
-                  onLayout={(e: LayoutChangeEvent) => {
-                    seekBarWidthRef.current = e.nativeEvent.layout.width;
-                  }}
-                  onPress={handleScrubPress}
-                >
-                  <View style={styles.seekTrack}>
-                    <View style={[styles.seekFill, { width: `${seekProgressPct}%` }]} />
-                  </View>
-                </Pressable>
-                <Text style={styles.timeText}>{fmtTime(progressState.duration)}</Text>
+          {/* Top Floating Liquid Glass Bar */}
+          <View style={styles.topBar}>
+            <View style={styles.topLeft}>
+              <PrismPressable onPress={() => router.back()} accessibilityLabel="Geri">
+                <LiquidGlassSurface style={styles.circleGlassBtn} interactive>
+                  <PrismIcon name="chevron.left" size={18} color="#FFFFFF" weight="semibold" />
+                </LiquidGlassSurface>
+              </PrismPressable>
+              <View style={styles.titleMeta}>
+                <Text style={styles.playerTitle} numberOfLines={1}>
+                  {nowPlaying.name}
+                </Text>
+                <Text style={styles.playerSub} numberOfLines={1}>
+                  {nowPlaying.epgNow || `${activeEngine} • 4K HDR`}
+                </Text>
               </View>
-            ) : (
-              <View style={styles.liveDeckBar}>
-                <View style={styles.liveDot} />
-                <Text style={styles.liveDeckLabel}>Canlı</Text>
-                <Text style={styles.liveDeckEngine}>{activeEngine}</Text>
-              </View>
-            )}
-
-            <View style={styles.transportRow}>
-              <PrismPressable style={styles.deckBtn} onPress={() => handleSeek(-15)}>
-                <Ionicons name="play-back" size={18} color="#FFFFFF" />
-                <Text style={styles.deckBtnMini}>15</Text>
-              </PrismPressable>
-
-              <PrismPressable
-                style={styles.playMasterBtn}
-                onPress={() => setIsPlaying(!isPlaying)}
-              >
-                <Ionicons name={isPlaying ? 'pause' : 'play'} size={22} color="#000000" />
-              </PrismPressable>
-
-              <PrismPressable style={styles.deckBtn} onPress={() => handleSeek(15)}>
-                <Ionicons name="play-forward" size={18} color="#FFFFFF" />
-                <Text style={styles.deckBtnMini}>15</Text>
-              </PrismPressable>
             </View>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.deckChipsRow}
-            >
-              <PrismPressable style={styles.deckChip} onPress={handleEngineFallback}>
-                <Ionicons name="swap-horizontal" size={14} color={PRISM_COLORS.textSecondary} />
-                <Text style={styles.deckChipText}>{activeEngine}</Text>
+            <View style={styles.topRight}>
+              <PrismPressable onPress={toggleYadif2x}>
+                <LiquidGlassSurface style={styles.fpsPill} interactive>
+                  <Text style={styles.fpsText}>{fpsBadge}</Text>
+                </LiquidGlassSurface>
               </PrismPressable>
 
-              <PrismPressable style={styles.deckChip} onPress={cycleAspectMode}>
-                <Ionicons name="scan-outline" size={14} color={PRISM_COLORS.textSecondary} />
-                <Text style={styles.deckChipText}>{ASPECT_LABELS[aspectMode]}</Text>
-              </PrismPressable>
+              <LiquidGlassSurface style={styles.topCapsule} interactive>
+                <View style={styles.topCapsuleRow}>
+                  {Platform.OS === 'ios' ? (
+                    <View style={styles.capsuleIconBtn}>
+                      <VideoAirPlayButton tint="#FFFFFF" style={{ width: 20, height: 20 }} />
+                    </View>
+                  ) : (
+                    <PrismPressable
+                      style={styles.capsuleIconBtn}
+                      onPress={() => Alert.alert('AirPlay', 'Yayın cihazları yalnızca iOS üzerinde taranır.')}
+                    >
+                      <PrismIcon name="airplayvideo" size={16} color="#FFFFFF" />
+                    </PrismPressable>
+                  )}
 
-              <PrismPressable
-                style={[styles.deckChip, yadif2xEnabled && styles.deckChipActive]}
-                onPress={toggleYadif2x}
-              >
-                <Text style={[styles.deckChipText, yadif2xEnabled && styles.deckChipTextActive]}>
-                  60FPS Yadif
-                </Text>
-              </PrismPressable>
+                  <PrismPressable style={styles.capsuleIconBtn} onPress={handlePiP}>
+                    <PrismIcon name="pip" size={16} color="#FFFFFF" />
+                  </PrismPressable>
 
-              <PrismPressable style={styles.deckChip} onPress={handleOpenSubtitles}>
-                <Ionicons name="chatbox-ellipses-outline" size={14} color={PRISM_COLORS.textSecondary} />
-                <Text style={styles.deckChipText}>Altyazı ve ses</Text>
-              </PrismPressable>
-
-              {activePlaylist.length > 1 ? (
-                <PrismPressable
-                  style={styles.deckChip}
-                  onPress={() => {
-                    setZappingOpen((v) => !v);
-                    setSubPanelOpen(false);
-                  }}
-                >
-                  <Ionicons name="list" size={14} color={PRISM_COLORS.textSecondary} />
-                  <Text style={styles.deckChipText}>Kanallar ({activePlaylist.length})</Text>
-                </PrismPressable>
-              ) : null}
-
-              {nextEpisode ? (
-                <PrismPressable style={styles.deckChipActive} onPress={playNextEpisode}>
-                  <Ionicons name="play-skip-forward" size={14} color="#000000" />
-                  <Text style={styles.deckChipTextActive}>Sonraki bölüm</Text>
-                </PrismPressable>
-              ) : null}
-            </ScrollView>
+                  <PrismPressable
+                    style={styles.capsuleIconBtn}
+                    onPress={() => router.push('/multiview')}
+                  >
+                    <PrismIcon name="rectangle.grid.2x2" size={16} color="#FFFFFF" />
+                  </PrismPressable>
+                </View>
+              </LiquidGlassSurface>
+            </View>
           </View>
-        </View>
-      ) : null}
 
-      {zappingOpen ? (
-        <View style={[styles.sidePanel, { top: insets.top + 60, bottom: insets.bottom + 180 }]}>
-          <View style={styles.sidePanelHeader}>
-            <Text style={styles.sidePanelTitle}>Kanallar</Text>
-            <PrismPressable onPress={() => setZappingOpen(false)}>
-              <Ionicons name="close" size={18} color="#FFFFFF" />
+          {/* Center Liquid Glass Transport Controls */}
+          <View style={styles.centerControls} pointerEvents="box-none">
+            <PrismPressable onPress={() => handleSeek(-15)} accessibilityLabel="15 saniye geri">
+              <LiquidGlassSurface style={styles.seekCircle} interactive>
+                <PrismIcon name="gobackward.15" size={20} color="#FFFFFF" />
+              </LiquidGlassSurface>
+            </PrismPressable>
+
+            <PrismPressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                setIsPlaying(!isPlaying);
+              }}
+              accessibilityLabel={isPlaying ? 'Duraklat' : 'Oynat'}
+            >
+              <LiquidGlassSurface style={styles.playCircle} interactive>
+                <PrismIcon
+                  name={isPlaying ? 'pause.fill' : 'play.fill'}
+                  size={26}
+                  color="#FFFFFF"
+                />
+              </LiquidGlassSurface>
+            </PrismPressable>
+
+            <PrismPressable onPress={() => handleSeek(15)} accessibilityLabel="15 saniye ileri">
+              <LiquidGlassSurface style={styles.seekCircle} interactive>
+                <PrismIcon name="goforward.15" size={20} color="#FFFFFF" />
+              </LiquidGlassSurface>
             </PrismPressable>
           </View>
-          <ScrollView>
-            {activePlaylist.map((ch) => (
+
+          {/* Bottom Floating Liquid Glass Playback Console */}
+          <LiquidGlassSurface style={styles.bottomConsole} interactive>
+            <View style={styles.scrubberSection}>
+              <Pressable
+                style={styles.scrubberHit}
+                onLayout={(e: LayoutChangeEvent) => {
+                  seekBarWidthRef.current = e.nativeEvent.layout.width;
+                }}
+                onPress={handleScrubPress}
+              >
+                <View style={styles.scrubberTrack}>
+                  <View
+                    style={[
+                      styles.scrubberFill,
+                      { width: `${Math.round((isLive ? 1 : progressRatio) * 100)}%` },
+                    ]}
+                  />
+                </View>
+                {!isLive ? (
+                  <View
+                    style={[
+                      styles.scrubberThumb,
+                      { left: `${Math.round(progressRatio * 100)}%` },
+                    ]}
+                  />
+                ) : null}
+              </Pressable>
+
+              <View style={styles.timeRow}>
+                <Text style={styles.timeElapsed}>{elapsedLabel}</Text>
+                <Text style={styles.timeRemaining}>{remainingLabel}</Text>
+              </View>
+            </View>
+
+            <View style={styles.quickActionRow}>
               <PrismPressable
-                key={ch.id}
-                style={[styles.zapRow, ch.id === nowPlaying.id && styles.zapRowActive]}
+                style={styles.quickActionBtn}
                 onPress={() => {
-                  setNowPlaying(ch, { playlist: activePlaylist });
-                  setZappingOpen(false);
+                  Haptics.selectionAsync().catch(() => {});
+                  setDrawerOpen(true);
                 }}
               >
-                <Text style={styles.zapTitle} numberOfLines={1}>
-                  {ch.name}
+                <PrismIcon name="captions.bubble" size={18} color="#FFFFFF" />
+                <Text style={styles.quickActionLabel}>Ses & Altyazı</Text>
+              </PrismPressable>
+
+              <PrismPressable style={styles.quickActionBtn} onPress={handleCycleAspect}>
+                <PrismIcon name="aspectratio" size={18} color={PRISM_COLORS.textSecondary} />
+                <Text style={styles.quickActionLabelMuted}>{ASPECT_LABELS[aspectMode]}</Text>
+              </PrismPressable>
+
+              <PrismPressable
+                style={styles.quickActionBtn}
+                onPress={playNextEpisode}
+                disabled={!nextEpisode}
+              >
+                <PrismIcon
+                  name="forward.end.fill"
+                  size={18}
+                  color={nextEpisode ? '#FFFFFF' : 'rgba(255,255,255,0.3)'}
+                />
+                <Text
+                  style={[
+                    styles.quickActionLabelMuted,
+                    nextEpisode && { color: '#FFFFFF' },
+                  ]}
+                >
+                  Sonraki Bölüm
                 </Text>
               </PrismPressable>
-            ))}
-          </ScrollView>
+
+              <PrismPressable
+                style={styles.quickActionBtn}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setDrawerOpen(true);
+                }}
+              >
+                <PrismIcon name="tv" size={18} color={PRISM_COLORS.textSecondary} />
+                <Text style={styles.quickActionLabelMuted}>Kanallar</Text>
+              </PrismPressable>
+            </View>
+          </LiquidGlassSurface>
         </View>
       ) : null}
 
-      {subPanelOpen ? (
-        <View style={[styles.sidePanel, { top: insets.top + 60, bottom: insets.bottom + 180 }]}>
-          <View style={styles.sidePanelHeader}>
-            <Text style={styles.sidePanelTitle}>Ses ve altyazı</Text>
-            <PrismPressable onPress={() => setSubPanelOpen(false)}>
-              <Ionicons name="close" size={18} color="#FFFFFF" />
+      {/* Liquid Glass Drawer: Ses, Altyazı & Hızlı Kanal */}
+      {drawerOpen ? (
+        <View style={styles.drawerBackdrop} pointerEvents="box-none">
+          <View
+            style={[
+              styles.drawerTopRow,
+              { paddingTop: Math.max(insets.top + 8, 20) },
+            ]}
+          >
+            <PrismPressable onPress={() => setDrawerOpen(false)} accessibilityLabel="Kapat">
+              <LiquidGlassSurface style={styles.circleGlassBtn} interactive>
+                <PrismIcon name="xmark" size={16} color="#FFFFFF" weight="semibold" />
+              </LiquidGlassSurface>
             </PrismPressable>
           </View>
-          <ScrollView contentContainerStyle={{ gap: 10 }}>
-            <Text style={styles.panelSection}>Ses kanalları</Text>
-            {audioTracks.map((t) => (
-              <PrismPressable
-                key={t.id}
-                style={[styles.zapRow, audioIdx === t.id && styles.zapRowActive]}
-                onPress={() => setAudioIdx(t.id)}
-              >
-                <Text style={styles.zapTitle}>{t.name}</Text>
-              </PrismPressable>
-            ))}
 
-            <Text style={styles.panelSection}>Altyazılar</Text>
-            {subTracks.map((t) => (
-              <PrismPressable
-                key={t.id}
-                style={[styles.zapRow, subIdx === t.id && styles.zapRowActive]}
-                onPress={() => setSubIdx(t.id)}
-              >
-                <Text style={styles.zapTitle}>{t.name}</Text>
-              </PrismPressable>
-            ))}
+          <LiquidGlassSurface style={styles.drawerSheet} tintColor="rgba(22, 22, 24, 0.85)">
+            <View style={styles.grabber} />
 
-            <View style={styles.delayRow}>
-              <Text style={styles.panelSection}>Gecikme: {subtitleDelayMs} ms</Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <PrismPressable
-                  style={styles.delayBtn}
-                  onPress={() => setSubtitleDelayMs(subtitleDelayMs - 250)}
-                >
-                  <Text style={styles.delayBtnText}>-250ms</Text>
-                </PrismPressable>
-                <PrismPressable
-                  style={styles.delayBtn}
-                  onPress={() => setSubtitleDelayMs(subtitleDelayMs + 250)}
-                >
-                  <Text style={styles.delayBtnText}>+250ms</Text>
-                </PrismPressable>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={[
+                styles.drawerContent,
+                { paddingBottom: Math.max(insets.bottom + 12, 24) },
+              ]}
+            >
+              {/* SES PARÇASI */}
+              <View style={styles.drawerSection}>
+                <Text style={styles.drawerHeading}>SES PARÇASI</Text>
+                <View style={styles.audioGrid}>
+                  {(audioTracks.length > 0
+                    ? audioTracks
+                    : [
+                        { id: 0, name: 'Türkçe 5.1' },
+                        { id: 1, name: 'Original Atmos' },
+                      ]
+                  ).map((trk) => {
+                    const selected = (audioIdx ?? 0) === trk.id;
+                    return (
+                      <PrismPressable
+                        key={trk.id}
+                        style={[styles.audioCard, selected && styles.audioCardActive]}
+                        onPress={() => setAudioIdx(trk.id)}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.audioTitle} numberOfLines={1}>
+                            {trk.name}
+                          </Text>
+                          <Text style={styles.audioSub}>
+                            {selected ? 'Aktif Parça' : 'Ses Kanalı'}
+                          </Text>
+                        </View>
+                        {selected ? (
+                          <PrismIcon name="checkmark" size={14} color="#FFFFFF" weight="semibold" />
+                        ) : null}
+                      </PrismPressable>
+                    );
+                  })}
+                </View>
               </View>
-            </View>
 
-            {subLoading ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              subResults.map((r) => (
-                <PrismPressable key={r.id} style={styles.zapRow} onPress={() => handlePickSubtitle(r)}>
-                  <Text style={styles.zapTitle} numberOfLines={1}>
-                    {r.language} · {r.release}
+              {/* ALTYAZILAR + OpenSubtitles Ara */}
+              <View style={styles.drawerSection}>
+                <View style={styles.drawerHeaderRow}>
+                  <Text style={styles.drawerHeading}>ALTYAZILAR</Text>
+                  <PrismPressable style={styles.openSubBtn} onPress={handleOpenSubtitles}>
+                    {subLoading ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <PrismIcon name="magnifyingglass" size={12} color="#FFFFFF" />
+                    )}
+                    <Text style={styles.openSubText}>OpenSubtitles Ara</Text>
+                  </PrismPressable>
+                </View>
+
+                <View style={styles.subListCard}>
+                  {subResults.map((res) => (
+                    <PrismPressable
+                      key={res.id}
+                      style={[styles.subListRow, styles.subListDivider]}
+                      onPress={() => handlePickSubtitle(res)}
+                    >
+                      <Text style={styles.subListLabel} numberOfLines={1}>
+                        {res.language} • {res.release}
+                      </Text>
+                      <PrismIcon name="arrow.down.circle" size={15} color="#FFFFFF" />
+                    </PrismPressable>
+                  ))}
+
+                  {subTracks.map((trk) => {
+                    const active = subIdx === trk.id;
+                    return (
+                      <PrismPressable
+                        key={trk.id}
+                        style={[
+                          styles.subListRow,
+                          styles.subListDivider,
+                          active && styles.subListRowActive,
+                        ]}
+                        onPress={() => setSubIdx(trk.id)}
+                      >
+                        <Text
+                          style={[
+                            styles.subListLabel,
+                            !active && { color: PRISM_COLORS.textSecondary },
+                          ]}
+                        >
+                          {trk.name}
+                        </Text>
+                        {active ? <PrismIcon name="checkmark" size={14} color="#FFFFFF" /> : null}
+                      </PrismPressable>
+                    );
+                  })}
+
+                  <PrismPressable
+                    style={[
+                      styles.subListRow,
+                      subIdx === -1 && styles.subListRowActive,
+                    ]}
+                    onPress={() => {
+                      setSubIdx(-1);
+                      setExternalSubtitle(null);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.subListLabel,
+                        subIdx !== -1 && { color: PRISM_COLORS.textSecondary },
+                      ]}
+                    >
+                      Kapalı
+                    </Text>
+                    {subIdx === -1 ? (
+                      <PrismIcon name="checkmark" size={14} color="#FFFFFF" />
+                    ) : null}
+                  </PrismPressable>
+                </View>
+              </View>
+
+              {/* ALTYAZI GECİKMESİ (-/+ 50 ms) */}
+              <View style={styles.delayBox}>
+                <View>
+                  <Text style={styles.delayTitle}>Altyazı Gecikmesi</Text>
+                  <Text style={styles.delaySub}>Senkron ayarı</Text>
+                </View>
+                <View style={styles.delayControls}>
+                  <PrismPressable
+                    style={styles.delayBtn}
+                    onPress={() => setSubtitleDelayMs(subtitleDelayMs - 50)}
+                  >
+                    <Text style={styles.delayBtnText}>−</Text>
+                  </PrismPressable>
+                  <Text style={styles.delayValue}>
+                    {subtitleDelayMs > 0 ? `+${subtitleDelayMs}` : subtitleDelayMs} ms
                   </Text>
-                </PrismPressable>
-              ))
-            )}
-          </ScrollView>
+                  <PrismPressable
+                    style={styles.delayBtn}
+                    onPress={() => setSubtitleDelayMs(subtitleDelayMs + 50)}
+                  >
+                    <Text style={styles.delayBtnText}>+</Text>
+                  </PrismPressable>
+                </View>
+              </View>
+
+              {/* HIZLI KANAL GEÇİŞİ */}
+              {quickChannels.length > 0 ? (
+                <View style={styles.drawerSection}>
+                  <View style={styles.drawerHeaderRow}>
+                    <Text style={styles.drawerHeading}>HIZLI KANAL GEÇİŞİ</Text>
+                    <PrismPressable
+                      onPress={() => {
+                        setDrawerOpen(false);
+                        router.back();
+                      }}
+                    >
+                      <Text style={styles.allChannelsLink}>Tüm Kanallar</Text>
+                    </PrismPressable>
+                  </View>
+
+                  <View style={styles.zapGrid}>
+                    {quickChannels.map((ch) => (
+                      <PrismPressable
+                        key={ch.id}
+                        style={styles.zapCard}
+                        onPress={() => {
+                          setNowPlaying(ch, { playlist: activePlaylist });
+                          setDrawerOpen(false);
+                        }}
+                      >
+                        <View style={styles.zapTop}>
+                          <Text style={styles.zapName} numberOfLines={1}>
+                            {ch.name}
+                          </Text>
+                          <View style={styles.zapDot} />
+                        </View>
+                        <Text style={styles.zapSub} numberOfLines={1}>
+                          {ch.epgNow || 'Canlı Yayın'}
+                        </Text>
+                      </PrismPressable>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+            </ScrollView>
+          </LiquidGlassSurface>
         </View>
       ) : null}
     </View>
@@ -767,190 +902,396 @@ export default function PlayerScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#000000' },
-  center: { alignItems: 'center', justifyContent: 'center', gap: 14 },
-  emptyTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '500' },
+  root: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+  center: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+  },
+  emptyTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
   backPill: {
-    backgroundColor: '#FFFFFF',
     paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: 20,
+    borderRadius: 9999,
+    backgroundColor: '#1C1C1E',
   },
-  backPillText: { color: '#000000', fontWeight: '600' },
+  backPillText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
+  },
   bufferOverlay: {
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  hudLayer: {
+    ...StyleSheet.absoluteFillObject,
+    paddingHorizontal: 16,
+    justifyContent: 'space-between',
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 10,
   },
-  bufferRing: {
+  topLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minWidth: 0,
+  },
+  circleGlassBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    borderWidth: 2.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    borderTopColor: '#FFFFFF',
-  },
-  bufferText: { color: PRISM_COLORS.textSecondary, fontSize: 13, fontWeight: '500' },
-  topOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingBottom: 24,
-    gap: 12,
-  },
-  topOrb: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(28, 28, 30, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topMeta: { flex: 1, gap: 2 },
-  topTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
-  topSub: { color: PRISM_COLORS.textSecondary, fontSize: 12 },
-  topRightRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  airplayBtn: { width: 36, height: 36 },
-  unlockPill: {
-    position: 'absolute',
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 18,
-    height: 40,
-    borderRadius: 20,
+  titleMeta: {
+    flex: 1,
+    minWidth: 0,
   },
-  unlockText: { color: '#000000', fontSize: 14, fontWeight: '600' },
-  commandDeckHost: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
+  playerTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
-  commandDeck: {
-    backgroundColor: 'rgba(20, 20, 22, 0.9)',
-    borderRadius: 18,
-    padding: 14,
-    gap: 12,
-  },
-  seekSection: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  timeText: {
-    color: PRISM_COLORS.textSecondary,
+  playerSub: {
     fontSize: 12,
-    fontWeight: '500',
-    minWidth: 42,
+    color: PRISM_COLORS.textSecondary,
     fontVariant: ['tabular-nums'],
   },
-  seekTouch: { flex: 1, height: 22, justifyContent: 'center' },
-  seekTrack: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    overflow: 'hidden',
-  },
-  seekFill: { height: '100%', backgroundColor: '#FFFFFF' },
-  liveDeckBar: {
+  topRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: PRISM_COLORS.liveRed },
-  liveDeckLabel: { color: PRISM_COLORS.textSecondary, fontSize: 12, fontWeight: '500' },
-  liveDeckEngine: { color: PRISM_COLORS.textMuted, fontSize: 12, fontWeight: '500', marginLeft: 'auto' },
-  transportRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 24,
-  },
-  deckBtn: {
-    width: 48,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 2,
-  },
-  deckBtnMini: { color: '#FFFFFF', fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  playMasterBtn: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deckChipsRow: { gap: 8 },
-  deckChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    paddingHorizontal: 12,
-    height: 34,
-    borderRadius: 17,
-  },
-  deckChipActive: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
-    height: 34,
-    borderRadius: 17,
-  },
-  deckChipText: { color: PRISM_COLORS.textPrimary, fontSize: 13, fontWeight: '500' },
-  deckChipTextActive: { color: '#000000', fontSize: 13, fontWeight: '600' },
-  sidePanel: {
-    position: 'absolute',
-    right: 16,
-    left: 16,
-    backgroundColor: 'rgba(20, 20, 22, 0.96)',
-    borderRadius: 16,
-    padding: 16,
-    gap: 10,
-  },
-  sidePanelHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  sidePanelTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '600' },
-  panelSection: {
-    color: PRISM_COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '500',
-    marginTop: 4,
-  },
-  zapRow: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 6,
-  },
-  zapRowActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
-  },
-  zapTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '500' },
-  delayRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 4,
-  },
-  delayBtn: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  fpsPill: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 9999,
   },
-  delayBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '500', fontVariant: ['tabular-nums'] },
+  fpsText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  topCapsule: {
+    borderRadius: 9999,
+    padding: 4,
+  },
+  topCapsuleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  capsuleIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  centerControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 28,
+  },
+  seekCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomConsole: {
+    borderRadius: 20,
+    padding: 16,
+    gap: 12,
+  },
+  scrubberSection: {
+    gap: 6,
+  },
+  scrubberHit: {
+    height: 22,
+    justifyContent: 'center',
+  },
+  scrubberTrack: {
+    width: '100%',
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    overflow: 'hidden',
+  },
+  scrubberFill: {
+    height: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 3,
+  },
+  scrubberThumb: {
+    position: 'absolute',
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#FFFFFF',
+    marginLeft: -7,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  timeElapsed: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
+  },
+  timeRemaining: {
+    fontSize: 12,
+    color: PRISM_COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  quickActionRow: {
+    flexDirection: 'row',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255, 255, 255, 0.12)',
+    paddingTop: 10,
+  },
+  quickActionBtn: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+  },
+  quickActionLabel: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: '#FFFFFF',
+  },
+  quickActionLabelMuted: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: PRISM_COLORS.textSecondary,
+  },
+  drawerBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+  drawerTopRow: {
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+    alignItems: 'flex-end',
+  },
+  drawerSheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '78%',
+    paddingTop: 10,
+  },
+  grabber: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.3)',
+    alignSelf: 'center',
+    marginBottom: 10,
+  },
+  drawerContent: {
+    paddingHorizontal: 16,
+    gap: 18,
+  },
+  drawerSection: {
+    gap: 8,
+  },
+  drawerHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  drawerHeading: {
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+    color: PRISM_COLORS.textSecondary,
+  },
+  audioGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  audioCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(28, 28, 30, 0.7)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  audioCardActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+  },
+  audioTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  audioSub: {
+    fontSize: 11,
+    color: PRISM_COLORS.textSecondary,
+    marginTop: 2,
+  },
+  openSubBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9999,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  openSubText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  subListCard: {
+    borderRadius: 12,
+    backgroundColor: 'rgba(28, 28, 30, 0.65)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    overflow: 'hidden',
+  },
+  subListRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  subListDivider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  subListRowActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  subListLabel: {
+    fontSize: 14,
+    color: '#FFFFFF',
+    flex: 1,
+  },
+  delayBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(28, 28, 30, 0.65)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  delayTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  delaySub: {
+    fontSize: 11,
+    color: PRISM_COLORS.textSecondary,
+  },
+  delayControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  delayBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(22, 22, 24, 0.85)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  delayBtnText: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  delayValue: {
+    minWidth: 64,
+    textAlign: 'center',
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  allChannelsLink: {
+    fontSize: 12,
+    color: PRISM_COLORS.textSecondary,
+  },
+  zapGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  zapCard: {
+    width: '31.8%',
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(28, 28, 30, 0.7)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    gap: 4,
+  },
+  zapTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+  },
+  zapName: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  zapDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: PRISM_COLORS.liveRed,
+  },
+  zapSub: {
+    fontSize: 11,
+    color: PRISM_COLORS.textSecondary,
+  },
 });

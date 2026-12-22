@@ -11,13 +11,15 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as Haptics from 'expo-haptics';
+import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
-import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
 import { Category, Profile, ProviderType, XtreamAccountInfo } from '@/types/iptv';
 import { syncUnifiedProvider } from '@/providers/unifiedSync';
@@ -34,6 +36,12 @@ import { PRISM_COLORS } from '@/theme/prismTheme';
 
 const TR_SMART_RX =
   /\b(TR|TURK|TÜRK|ULUSAL|SPOR|BEIN|S SPORT|TIVIBU|TABII|EXXEN|VIP|4K|UHD|BELGESEL|HABER|SINEMA|SİNEMA|COCUK|ÇOCUK)\b/i;
+
+const AUTH_TABS: Array<{ key: ProviderType; label: string }> = [
+  { key: 'xtream', label: 'Xtream Codes' },
+  { key: 'm3u', label: 'M3U Link' },
+  { key: 'stalker', label: 'Stalker MAC' },
+];
 
 export default function OnboardingScreen() {
   const router = useRouter();
@@ -112,264 +120,417 @@ export default function OnboardingScreen() {
     try {
       const profile: Profile = {
         id: `p-${Date.now()}`,
-        name: name.trim() || (ptype === 'xtream' ? 'Xtream Hesabım' : ptype === 'm3u' ? 'M3U Listem' : 'Stalker Portal'),
+        name:
+          name.trim() ||
+          (ptype === 'xtream'
+            ? 'Xtream Hesabım'
+            : ptype === 'm3u'
+              ? 'M3U Listem'
+              : 'Stalker Portal'),
         type: ptype,
         serverUrl: serverUrl.trim(),
         userAgent,
         active: true,
         username: username.trim(),
         password: password.trim(),
-        macAddress: macAddress.trim(),
+        macAddress: ptype === 'stalker' ? macAddress.trim().toUpperCase() : undefined,
       };
-      const summary = await syncUnifiedProvider(profile, liveFormat, (lbl) => setProgressLabel(lbl));
-      setAccountInfo(summary.accountInfo);
-      setSyncedCats(summary.categories);
+      const res = await syncUnifiedProvider(profile, liveFormat, (lbl) => setProgressLabel(lbl));
+      setAccountInfo(res.accountInfo ?? null);
+      setSyncedCats(res.categories);
       setStep('filter');
     } catch (e: any) {
       Alert.alert('Bağlantı hatası', e?.message || 'Sunucuya bağlanılamadı.');
     } finally {
       setBusy(false);
+      setProgressLabel('');
     }
   };
 
-  const applySmartTrFilter = async () => {
-    if (syncedCats.length === 0) return;
-    await bulkSetCategoriesHidden(
-      syncedCats.map((c) => c.id),
-      true
-    );
-    const updated = await Promise.all(
-      syncedCats.map(async (c) => {
-        const keep = TR_SMART_RX.test(c.name);
-        if (keep) await updateCategoryFlags(c.id, { isHidden: false });
-        return { ...c, isHidden: !keep };
-      })
-    );
-    setSyncedCats(updated);
+  const applySmartTurkishFilter = async () => {
+    const hiddenIds = syncedCats.filter((c) => !TR_SMART_RX.test(c.name)).map((c) => c.id);
+    const shownIds = syncedCats.filter((c) => TR_SMART_RX.test(c.name)).map((c) => c.id);
+    await bulkSetCategoriesHidden(hiddenIds, true);
+    await bulkSetCategoriesHidden(shownIds, false);
+    setSyncedCats((prev) => prev.map((c) => ({ ...c, isHidden: !TR_SMART_RX.test(c.name) })));
+  };
+
+  const toggleCatHidden = async (cat: Category) => {
+    const next = !cat.isHidden;
+    await updateCategoryFlags(cat.id, { isHidden: next });
+    setSyncedCats((prev) => prev.map((c) => (c.id === cat.id ? { ...c, isHidden: next } : c)));
   };
 
   return (
-    <View style={styles.root}>
-      <SpatialBackdrop />
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: Math.max(insets.top + 24, 56),
+            paddingBottom: Math.max(insets.bottom + 24, 36),
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          contentContainerStyle={[
-            styles.content,
-            { paddingTop: insets.top + 32, paddingBottom: insets.bottom + 36 },
-          ]}
-        >
-          <View style={styles.headerBlock}>
-            <Text style={styles.title}>PrismTV</Text>
-            <Text style={styles.sub}>
-              Xtream Codes, M3U8 veya Stalker Portal kaynağınızı bağlayın.
-            </Text>
-          </View>
-
-          {step === 'connect' ? (
-            <View style={styles.formCard}>
-              <View style={styles.typeRow}>
-                {(['xtream', 'm3u', 'stalker'] as const).map((t) => {
-                  const active = ptype === t;
-                  return (
-                    <PrismPressable
-                      key={t}
-                      style={[styles.typeBtn, active && styles.typeBtnActive]}
-                      onPress={() => setPtype(t)}
-                    >
-                      <Text style={[styles.typeText, active && styles.typeTextActive]}>
-                        {t === 'xtream' ? 'Xtream' : t === 'm3u' ? 'M3U8' : 'Stalker'}
-                      </Text>
-                    </PrismPressable>
-                  );
-                })}
+        {step === 'connect' ? (
+          <>
+            {/* Real PrismTV App Icon (72x72, borderRadius 18) + Title */}
+            <View style={styles.heroHeader}>
+              <Image
+                source={require('../assets/icon.png')}
+                style={styles.appIcon}
+                contentFit="cover"
+              />
+              <View style={styles.heroTitles}>
+                <Text style={styles.largeTitle}>PrismTV</Text>
+                <Text style={styles.subtitle}>
+                  Canlı TV, film ve dizi arşivinizi tek bir yerden izlemek için sağlayıcınızı
+                  bağlayın.
+                </Text>
               </View>
-
-              <TextInput
-                style={styles.input}
-                placeholder="Profil adı"
-                placeholderTextColor={PRISM_COLORS.textMuted}
-                value={name}
-                onChangeText={setName}
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Sunucu URL (http://...)"
-                placeholderTextColor={PRISM_COLORS.textMuted}
-                value={serverUrl}
-                onChangeText={setServerUrl}
-                autoCapitalize="none"
-              />
-
-              {ptype === 'xtream' ? (
-                <>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Kullanıcı adı"
-                    placeholderTextColor={PRISM_COLORS.textMuted}
-                    value={username}
-                    onChangeText={setUsername}
-                    autoCapitalize="none"
-                  />
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Şifre"
-                    placeholderTextColor={PRISM_COLORS.textMuted}
-                    value={password}
-                    onChangeText={setPassword}
-                    secureTextEntry
-                  />
-                </>
-              ) : null}
-
-              {ptype === 'stalker' ? (
-                <TextInput
-                  style={styles.input}
-                  placeholder="MAC adresi (00:1A:79:XX:XX:XX)"
-                  placeholderTextColor={PRISM_COLORS.textMuted}
-                  value={macAddress}
-                  onChangeText={setMacAddress}
-                  autoCapitalize="characters"
-                />
-              ) : null}
-
-              <PrismPressable style={styles.primaryBtn} onPress={handleConnect} disabled={busy}>
-                {busy ? <ActivityIndicator color="#000000" /> : null}
-                <Text style={styles.primaryBtnText}>
-                  {busy ? progressLabel || 'Bağlanıyor...' : 'Bağlan'}
-                </Text>
-              </PrismPressable>
-
-              {ptype === 'm3u' ? (
-                <PrismPressable style={styles.secondaryBtn} onPress={handleImportM3uFile} disabled={busy}>
-                  <Ionicons name="document-outline" size={16} color="#FFFFFF" />
-                  <Text style={styles.secondaryBtnText}>Dosyadan .m3u seç</Text>
-                </PrismPressable>
-              ) : null}
             </View>
-          ) : (
-            <View style={styles.formCard}>
-              <Text style={styles.filterTitle}>
-                Katalog hazır ({syncedCats.length} kategori)
+
+            {/* iOS 26 Liquid Glass Segmented Picker */}
+            <View style={styles.formSection}>
+              <LiquidGlassSurface style={styles.segmentedWrap} tintColor="rgba(22, 22, 24, 0.72)">
+                <View style={styles.segmentedRow}>
+                  {AUTH_TABS.map((tab) => {
+                    const selected = ptype === tab.key;
+                    return (
+                      <PrismPressable
+                        key={tab.key}
+                        style={[styles.segmentBtn, selected && styles.segmentBtnActive]}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setPtype(tab.key);
+                        }}
+                      >
+                        <Text
+                          style={[styles.segmentLabel, selected && styles.segmentLabelActive]}
+                          numberOfLines={1}
+                        >
+                          {tab.label}
+                        </Text>
+                      </PrismPressable>
+                    );
+                  })}
+                </View>
+              </LiquidGlassSurface>
+
+              {/* #1C1C1E Inset Rounded Inputs */}
+              <View style={styles.inputsStack}>
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>Sunucu URL</Text>
+                  <TextInput
+                    value={serverUrl}
+                    onChangeText={setServerUrl}
+                    placeholder={
+                      ptype === 'm3u'
+                        ? 'https://saglayici.tv/playlist.m3u8'
+                        : ptype === 'stalker'
+                          ? 'http://portal.saglayici.tv/c/'
+                          : 'http://portal.saglayici.tv:8080'
+                    }
+                    placeholderTextColor={PRISM_COLORS.textSecondary}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    style={styles.inputBox}
+                  />
+                </View>
+
+                {ptype === 'xtream' ? (
+                  <>
+                    <View style={styles.fieldGroup}>
+                      <Text style={styles.fieldLabel}>Kullanıcı Adı</Text>
+                      <TextInput
+                        value={username}
+                        onChangeText={setUsername}
+                        placeholder="kullanici_adi"
+                        placeholderTextColor={PRISM_COLORS.textSecondary}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        style={styles.inputBox}
+                      />
+                    </View>
+
+                    <View style={styles.fieldGroup}>
+                      <Text style={styles.fieldLabel}>Şifre</Text>
+                      <TextInput
+                        value={password}
+                        onChangeText={setPassword}
+                        placeholder="••••••••"
+                        placeholderTextColor={PRISM_COLORS.textSecondary}
+                        secureTextEntry
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        style={styles.inputBox}
+                      />
+                    </View>
+                  </>
+                ) : null}
+
+                {ptype === 'stalker' ? (
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.fieldLabel}>MAC Adresi</Text>
+                    <TextInput
+                      value={macAddress}
+                      onChangeText={setMacAddress}
+                      placeholder="00:1A:79:00:00:01"
+                      placeholderTextColor={PRISM_COLORS.textSecondary}
+                      autoCapitalize="characters"
+                      autoCorrect={false}
+                      style={styles.inputBox}
+                    />
+                  </View>
+                ) : null}
+
+                {ptype === 'm3u' ? (
+                  <PrismPressable style={styles.filePickerBtn} onPress={handleImportM3uFile}>
+                    <PrismIcon name="doc.text" size={16} color="#FFFFFF" />
+                    <Text style={styles.filePickerText}>Cihazdan .m3u / .m3u8 Dosyası Seç</Text>
+                  </PrismPressable>
+                ) : null}
+
+                <PrismPressable
+                  style={styles.primaryPill}
+                  onPress={handleConnect}
+                  disabled={busy}
+                >
+                  {busy ? (
+                    <ActivityIndicator color="#000000" size="small" />
+                  ) : (
+                    <Text style={styles.primaryPillText}>Hesabı Bağla</Text>
+                  )}
+                </PrismPressable>
+
+                {busy && progressLabel ? (
+                  <Text style={styles.progressText}>{progressLabel}</Text>
+                ) : null}
+              </View>
+            </View>
+
+            <Text style={styles.footnote}>
+              Bağlantı bilgileriniz yalnızca cihazınızda şifrelenerek saklanır ve iCloud Anahtar
+              Zinciri ile senkronize edilir.
+            </Text>
+          </>
+        ) : (
+          <View style={styles.filterStep}>
+            <Text style={styles.largeTitle}>Kategoriler</Text>
+            {accountInfo ? (
+              <Text style={styles.subtitle}>
+                {accountInfo.username} · {accountInfo.expDateLabel}
               </Text>
-              {accountInfo ? (
-                <Text style={styles.subLeft}>
-                  Durum: {accountInfo.status} · Bitiş: {accountInfo.expDateLabel}
-                </Text>
-              ) : null}
+            ) : null}
 
-              <PrismPressable style={styles.secondaryBtn} onPress={applySmartTrFilter}>
-                <Text style={styles.secondaryBtnText}>Türkçe kategorileri filtrele</Text>
-              </PrismPressable>
+            <PrismPressable style={styles.smartFilterBtn} onPress={applySmartTurkishFilter}>
+              <PrismIcon name="sparkles" size={16} color="#000000" />
+              <Text style={styles.smartFilterText}>Sadece Türkçe & Popüler Kategorileri Göster</Text>
+            </PrismPressable>
 
-              {syncedCats.slice(0, 8).map((c) => (
-                <View key={c.id} style={styles.catRow}>
+            <View style={styles.catGroup}>
+              {syncedCats.slice(0, 25).map((cat, i) => (
+                <View key={cat.id} style={[styles.catRow, i > 0 && styles.catDivider]}>
                   <Text style={styles.catName} numberOfLines={1}>
-                    {c.name}
+                    {cat.name}
                   </Text>
                   <Switch
-                    value={!c.isHidden}
-                    onValueChange={async (val) => {
-                      await updateCategoryFlags(c.id, { isHidden: !val });
-                      setSyncedCats((prev) =>
-                        prev.map((x) => (x.id === c.id ? { ...x, isHidden: !val } : x))
-                      );
-                    }}
-                    trackColor={{ false: '#3A3A3C', true: PRISM_COLORS.emeraldOk }}
+                    value={!cat.isHidden}
+                    onValueChange={() => toggleCatHidden(cat)}
+                    trackColor={{ false: PRISM_COLORS.bentoPressed, true: PRISM_COLORS.iosGreen }}
                     thumbColor="#FFFFFF"
                   />
                 </View>
               ))}
-
-              <PrismPressable style={styles.primaryBtn} onPress={finishOnboarding}>
-                <Text style={styles.primaryBtnText}>Başla</Text>
-              </PrismPressable>
             </View>
-          )}
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+
+            <PrismPressable style={styles.primaryPill} onPress={finishOnboarding}>
+              <Text style={styles.primaryPillText}>İzlemeye Başla</Text>
+            </PrismPressable>
+          </View>
+        )}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: PRISM_COLORS.oledBlack },
-  content: { paddingHorizontal: 16, gap: 24 },
-  headerBlock: {
+  screen: {
+    flex: 1,
+    backgroundColor: PRISM_COLORS.oledBlack,
+  },
+  content: {
+    paddingHorizontal: 16,
+    flexGrow: 1,
+    justifyContent: 'space-between',
+    gap: 28,
+  },
+  heroHeader: {
+    alignItems: 'center',
+    gap: 16,
+    paddingTop: 12,
+  },
+  appIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 18,
+    backgroundColor: PRISM_COLORS.surfaceCard,
+  },
+  heroTitles: {
+    alignItems: 'center',
     gap: 6,
   },
-  title: {
-    color: PRISM_COLORS.textPrimary,
+  largeTitle: {
     fontSize: 32,
-    fontWeight: '600',
-    letterSpacing: -0.5,
+    lineHeight: 38,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    color: '#FFFFFF',
   },
-  sub: {
-    color: PRISM_COLORS.textSecondary,
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  subLeft: {
-    color: PRISM_COLORS.textSecondary,
+  subtitle: {
     fontSize: 13,
+    lineHeight: 18,
+    color: PRISM_COLORS.textSecondary,
+    textAlign: 'center',
+    maxWidth: 300,
   },
-  formCard: {
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderRadius: 16,
-    padding: 16,
+  formSection: {
+    gap: 20,
+  },
+  segmentedWrap: {
+    borderRadius: 9999,
+    padding: 4,
+  },
+  segmentedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 9999,
+    alignItems: 'center',
+    borderWidth: 0.5,
+    borderColor: 'transparent',
+  },
+  segmentBtnActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  segmentLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: PRISM_COLORS.textSecondary,
+  },
+  segmentLabelActive: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+  inputsStack: {
     gap: 12,
   },
-  typeRow: {
-    flexDirection: 'row',
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    padding: 3,
-    borderRadius: 10,
+  fieldGroup: {
     gap: 4,
   },
-  typeBtn: { flex: 1, height: 34, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  typeBtnActive: { backgroundColor: '#FFFFFF' },
-  typeText: { color: PRISM_COLORS.textSecondary, fontSize: 13, fontWeight: '500' },
-  typeTextActive: { color: '#000000', fontWeight: '600' },
-  input: {
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: PRISM_COLORS.textSecondary,
+    paddingHorizontal: 4,
+  },
+  inputBox: {
     backgroundColor: PRISM_COLORS.bentoElevated,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    height: 44,
-    color: PRISM_COLORS.textPrimary,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    color: '#FFFFFF',
     fontSize: 15,
   },
-  primaryBtn: {
-    height: 44,
+  filePickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: PRISM_COLORS.surfaceCard,
     borderRadius: 12,
+    paddingVertical: 13,
+  },
+  filePickerText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  primaryPill: {
+    marginTop: 8,
+    width: '100%',
     backgroundColor: '#FFFFFF',
+    borderRadius: 9999,
+    paddingVertical: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryPillText: {
+    color: '#000000',
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+  },
+  progressText: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 12,
+    textAlign: 'center',
+  },
+  footnote: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: PRISM_COLORS.textSecondary,
+    textAlign: 'center',
+    paddingHorizontal: 12,
+  },
+  filterStep: {
+    gap: 16,
+  },
+  smartFilterBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    marginTop: 4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 9999,
+    paddingVertical: 12,
   },
-  primaryBtnText: { color: '#000000', fontSize: 15, fontWeight: '600' },
-  secondaryBtn: {
-    height: 44,
+  smartFilterText: {
+    color: '#000000',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  catGroup: {
+    backgroundColor: PRISM_COLORS.bentoElevated,
     borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    overflow: 'hidden',
   },
-  secondaryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '500' },
-  filterTitle: { color: PRISM_COLORS.textPrimary, fontSize: 18, fontWeight: '600' },
   catRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
-  catName: { color: PRISM_COLORS.textPrimary, fontSize: 14, flex: 1, marginRight: 8 },
+  catDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: PRISM_COLORS.bentoPressed,
+  },
+  catName: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 14,
+    paddingRight: 12,
+  },
 });

@@ -8,38 +8,29 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { usePrismStore } from '@/store/usePrismStore';
+import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
-import { SpatialBackdrop } from '@/components/SpatialBackdrop';
+import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { getStreamById, getWatchProgressForSeries, getWatchProgressForStream } from '@/db/database';
 import { fetchXtreamSeriesEpisodes, fetchXtreamVodInfo } from '@/providers/xtreamAdapter';
-import {
-  isDownloadActive,
-  isHlsDownloadUrl,
-  startOfflineDownload,
-} from '@/services/downloadManager';
+import { isHlsDownloadUrl, startOfflineDownload } from '@/services/downloadManager';
 import { SeriesEpisode, StreamItem, VodDetailInfo, WatchProgress } from '@/types/iptv';
 
-function fmtTime(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
 export default function DetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id?: string; streamId?: string }>();
+  const targetId = params.id || params.streamId;
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const {
     profiles,
     activeProfileId,
     favorites,
-    downloads,
     toggleFavorite,
     setNowPlaying,
     upsertDownloadState,
@@ -58,9 +49,12 @@ export default function DetailScreen() {
   const [epLoading, setEpLoading] = useState(false);
 
   useEffect(() => {
-    if (!id) return;
+    if (!targetId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    Promise.all([getStreamById(id), getWatchProgressForStream(id)])
+    Promise.all([getStreamById(targetId), getWatchProgressForStream(targetId)])
       .then(async ([stream, wp]) => {
         setItem(stream);
         setProgress(wp);
@@ -88,7 +82,7 @@ export default function DetailScreen() {
         }
       })
       .finally(() => setLoading(false));
-  }, [id, activeProfile]);
+  }, [targetId, activeProfile]);
 
   const seasons = useMemo(() => {
     const s = new Set<number>();
@@ -101,460 +95,491 @@ export default function DetailScreen() {
     [episodes, selectedSeason]
   );
 
+  const isFav = item ? favorites.includes(item.id) : false;
+
+  const handlePlayMain = () => {
+    if (!item) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    if (item.kind === 'series' && currentSeasonEps.length > 0) {
+      const firstEp = currentSeasonEps[0];
+      const epStream: StreamItem = {
+        ...item,
+        id: firstEp.id,
+        name: `${item.name} · S${firstEp.seasonNum} B${firstEp.episodeNum}`,
+        streamUrl: firstEp.streamUrl,
+        containerExt: firstEp.containerExt,
+      };
+      setNowPlaying(epStream, {
+        seekSec: epProgressMap[firstEp.id]?.positionSec ?? 0,
+        episodeQueue: episodes,
+      });
+    } else {
+      setNowPlaying(item, { seekSec: progress?.positionSec ?? 0 });
+    }
+    router.push('/player');
+  };
+
+  const handlePlayEpisode = (ep: SeriesEpisode) => {
+    if (!item) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const epStream: StreamItem = {
+      ...item,
+      id: ep.id,
+      name: `${item.name} · S${ep.seasonNum} B${ep.episodeNum}`,
+      streamUrl: ep.streamUrl,
+      containerExt: ep.containerExt,
+    };
+    setNowPlaying(epStream, {
+      seekSec: epProgressMap[ep.id]?.positionSec ?? 0,
+      episodeQueue: episodes,
+    });
+    router.push('/player');
+  };
+
+  const handleDownload = async () => {
+    if (!item) return;
+    const url =
+      item.kind === 'series' && currentSeasonEps.length > 0
+        ? currentSeasonEps[0].streamUrl
+        : item.streamUrl;
+    if (!url || isHlsDownloadUrl(url)) {
+      Alert.alert('İndirme', 'Canlı veya HLS akışları doğrudan indirilemez.');
+      return;
+    }
+    const dlId = `dl-${Date.now()}`;
+    const dlItem = {
+      id: dlId,
+      streamId: item.id,
+      title: item.name,
+      subtitle: item.genre || 'Çevrimdışı',
+      remoteUrl: url,
+      localUri: '',
+      backdropUrl: item.logoUrl || item.backdropUrl,
+      progress: 0,
+      sizeLabel: 'Hesaplanıyor...',
+      status: 'downloading' as const,
+    };
+    upsertDownloadState(dlItem);
+    Alert.alert('İndirme Başladı', `${item.name} Arşiv sekmesine eklendi.`);
+    await startOfflineDownload(dlItem, (id, p, st, extra) =>
+      updateDownloadProgress(id, p, st, extra)
+    );
+  };
+
+  const cycleSeason = () => {
+    if (seasons.length <= 1) return;
+    Haptics.selectionAsync().catch(() => {});
+    const idx = seasons.indexOf(selectedSeason);
+    setSelectedSeason(seasons[(idx + 1) % seasons.length]);
+  };
+
   if (loading) {
     return (
-      <View style={[styles.root, styles.center]}>
-        <ActivityIndicator color="#FFFFFF" size="large" />
+      <View style={[styles.screen, styles.centerBox]}>
+        <ActivityIndicator color="#FFFFFF" size="small" />
       </View>
     );
   }
 
   if (!item) {
     return (
-      <View style={[styles.root, styles.center]}>
-        <Text style={styles.notFoundText}>İçerik bulunamadı.</Text>
-        <PrismPressable style={styles.primaryBtn} onPress={() => router.back()}>
-          <Text style={styles.primaryBtnText}>Geri dön</Text>
+      <View style={[styles.screen, styles.centerBox]}>
+        <Text style={styles.emptyTitle}>İçerik bulunamadı</Text>
+        <PrismPressable style={styles.backFallback} onPress={() => router.back()}>
+          <Text style={styles.backFallbackText}>Geri Dön</Text>
         </PrismPressable>
       </View>
     );
   }
 
-  const isFav = favorites.includes(item.id);
-  const existingDl = downloads.find((d) => d.streamId === item.id);
   const posterUri = item.logoUrl || vodInfo?.backdropUrl || item.backdropUrl;
-  const plot = vodInfo?.plot || item.plot || 'Bu içerik hakkında özet bilgisi bulunmuyor.';
-  const rating = vodInfo?.rating || item.rating;
-  const year = vodInfo?.year || item.year;
-  const genre = vodInfo?.genre || item.genre;
-  const duration = vodInfo?.durationLabel || item.durationLabel;
-  const resumeSec = progress && !progress.completed ? progress.positionSec : 0;
-
-  const metaParts = [year, duration, rating ? `★ ${rating}` : null].filter(Boolean);
-
-  const handleDownload = async () => {
-    if (isHlsDownloadUrl(item.streamUrl)) {
-      Alert.alert('HLS akışı', 'm3u8 canlı/HLS akışları yerine MP4/MKV dosyaları indirilebilir.');
-      return;
-    }
-    if (isDownloadActive(item.id) || existingDl?.status === 'downloading') return;
-    const dlItem = {
-      id: `dl_${item.id}`,
-      streamId: item.id,
-      title: item.name,
-      subtitle: `${item.containerExt?.toUpperCase() || 'MP4'} · Çevrimdışı`,
-      remoteUrl: item.streamUrl,
-      localUri: '',
-      backdropUrl: posterUri,
-      progress: 0.05,
-      sizeLabel: 'Başlatılıyor',
-      status: 'downloading' as const,
-    };
-    upsertDownloadState(dlItem);
-    await startOfflineDownload(dlItem, updateDownloadProgress);
-  };
+  const genreText = vodInfo?.genre || item.genre || (item.kind === 'series' ? 'Dizi' : 'Film');
+  const yearText = vodInfo?.year || item.year || '2026';
+  const ratingText = vodInfo?.rating || item.rating;
 
   return (
-    <View style={styles.root}>
-      <SpatialBackdrop />
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* Blurred Backdrop Header */}
+      <View style={[styles.heroArea, { paddingTop: Math.max(insets.top + 8, 24) }]}>
+        {posterUri ? (
+          <Image
+            source={{ uri: posterUri }}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            blurRadius={28}
+          />
+        ) : null}
+        <LinearGradient
+          colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0.72)', '#000000']}
+          locations={[0, 0.55, 1]}
+          style={StyleSheet.absoluteFill}
+        />
 
-      {/* Top Navigation */}
-      <View style={[styles.navBar, { paddingTop: insets.top + 8 }]}>
-        <PrismPressable style={styles.navOrb} onPress={() => router.back()}>
-          <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
-        </PrismPressable>
+        {/* Floating Liquid Glass Top Header */}
+        <View style={styles.topBar}>
+          <PrismPressable onPress={() => router.back()} accessibilityLabel="Geri">
+            <LiquidGlassSurface style={styles.glassCircleBtn} interactive>
+              <PrismIcon name="chevron.left" size={18} color="#FFFFFF" weight="semibold" />
+            </LiquidGlassSurface>
+          </PrismPressable>
 
-        <PrismPressable style={styles.navOrb} onPress={() => toggleFavorite(item.id)}>
-          <Ionicons name={isFav ? 'star' : 'star-outline'} size={18} color="#FFFFFF" />
-        </PrismPressable>
-      </View>
-
-      <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Top Split Header: Left Vertical Poster + Right Meta & Plot */}
-        <View style={styles.splitHeader}>
-          <View style={styles.posterBox}>
-            {posterUri ? (
-              <Image source={{ uri: posterUri }} style={styles.posterImg} contentFit="cover" />
-            ) : (
-              <View style={styles.posterFallback}>
-                <Ionicons
-                  name={item.kind === 'series' ? 'albums-outline' : 'film-outline'}
-                  size={28}
-                  color={PRISM_COLORS.textMuted}
+          <View style={styles.topRightBtns}>
+            <PrismPressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                toggleFavorite(item.id);
+              }}
+              accessibilityLabel="Favorilere ekle"
+            >
+              <LiquidGlassSurface style={styles.glassCircleBtn} interactive>
+                <PrismIcon
+                  name={isFav ? 'heart.fill' : 'heart'}
+                  size={16}
+                  color={isFav ? PRISM_COLORS.liveRed : '#FFFFFF'}
                 />
-              </View>
-            )}
-          </View>
+              </LiquidGlassSurface>
+            </PrismPressable>
 
-          <View style={styles.metaCol}>
-            <Text style={styles.title} numberOfLines={3}>
-              {item.name}
-            </Text>
-
-            {metaParts.length > 0 ? (
-              <Text style={styles.metaLine} numberOfLines={1}>
-                {metaParts.join(' · ')}
-              </Text>
-            ) : null}
-
-            {genre ? (
-              <View style={styles.genrePill}>
-                <Text style={styles.genreText} numberOfLines={1}>
-                  {genre}
-                </Text>
-              </View>
-            ) : null}
-
-            <Text style={styles.plotText} numberOfLines={5}>
-              {plot}
-            </Text>
+            <PrismPressable onPress={handleDownload} accessibilityLabel="İndir">
+              <LiquidGlassSurface style={styles.glassCircleBtn} interactive>
+                <PrismIcon name="arrow.down.circle" size={17} color="#FFFFFF" />
+              </LiquidGlassSurface>
+            </PrismPressable>
           </View>
         </View>
 
-        {/* Single Full-Width Primary Action Button */}
-        <PrismPressable
-          style={styles.primaryBtn}
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            setNowPlaying(item, { seekSec: resumeSec });
-            router.push('/player');
-          }}
-        >
-          <Ionicons name="play" size={17} color="#000000" />
-          <Text style={styles.primaryBtnText}>
-            {resumeSec > 10 ? `Devam Et (${fmtTime(resumeSec)})` : 'Şimdi İzle'}
+        {/* Left 2:3 Poster + Right Metadata */}
+        <View style={styles.posterMetaRow}>
+          <View style={styles.posterBox}>
+            {posterUri ? (
+              <Image source={{ uri: posterUri }} style={styles.posterImg} contentFit="cover" />
+            ) : null}
+          </View>
+          <View style={styles.metaCol}>
+            <Text style={styles.genreLabel} numberOfLines={1}>
+              {genreText}
+            </Text>
+            <Text style={styles.titleText} numberOfLines={2}>
+              {item.name}
+            </Text>
+            <Text style={styles.subMeta} numberOfLines={1}>
+              {[
+                yearText,
+                seasons.length > 0 ? `${seasons.length} Sezon` : vodInfo?.durationLabel,
+                ratingText ? `${ratingText} IMDb` : null,
+              ]
+                .filter(Boolean)
+                .join(' • ')}
+            </Text>
+            <View style={styles.badgeRow}>
+              <View style={styles.techBadge}>
+                <Text style={styles.techBadgeText}>4K HDR</Text>
+              </View>
+              <View style={styles.techBadge}>
+                <Text style={styles.techBadgeText}>ATMOS</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+      </View>
+
+      {/* Main Body */}
+      <View style={styles.body}>
+        <PrismPressable style={styles.primaryPill} onPress={handlePlayMain}>
+          <PrismIcon name="play.fill" size={16} color="#000000" />
+          <Text style={styles.primaryPillText}>
+            {item.kind === 'series' ? 'Bölümü Oynat' : 'Oynat'}
           </Text>
         </PrismPressable>
 
-        {/* Compact Offline Download Row for Movies */}
-        {item.kind === 'movie' ? (
-          <PrismPressable style={styles.downloadRow} onPress={handleDownload}>
-            <View style={styles.downloadLeft}>
-              <Ionicons
-                name={existingDl?.status === 'done' ? 'checkmark-circle' : 'arrow-down-circle-outline'}
-                size={19}
-                color="#FFFFFF"
-              />
-              <Text style={styles.downloadLabel}>
-                {existingDl?.status === 'done'
-                  ? 'Cihaza İndirildi'
-                  : existingDl?.status === 'downloading'
-                    ? `İndiriliyor · %${Math.round(existingDl.progress * 100)}`
-                    : 'Çevrimdışı İzlemek İçin İndir'}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={PRISM_COLORS.textMuted} />
-          </PrismPressable>
+        {vodInfo?.plot || item.plot ? (
+          <Text style={styles.plotText} numberOfLines={4}>
+            {vodInfo?.plot || item.plot}
+          </Text>
         ) : null}
 
-        {/* Series Season Tabs & Numbered Episode List */}
+        {/* Season Picker + Episodes for Series */}
         {item.kind === 'series' ? (
           <View style={styles.episodesSection}>
-            <Text style={styles.sectionTitle}>Bölümler</Text>
+            <View style={styles.seasonHeader}>
+              <PrismPressable onPress={cycleSeason}>
+                <LiquidGlassSurface style={styles.seasonPill} interactive>
+                  <Text style={styles.seasonPillText}>Sezon {selectedSeason}</Text>
+                  <PrismIcon name="chevron.down" size={13} color={PRISM_COLORS.textSecondary} />
+                </LiquidGlassSurface>
+              </PrismPressable>
+              <Text style={styles.epCount}>{currentSeasonEps.length} Bölüm</Text>
+            </View>
 
             {epLoading ? (
-              <ActivityIndicator color="#FFFFFF" style={{ marginVertical: 24 }} />
-            ) : episodes.length === 0 ? (
-              <View style={styles.emptyEpCard}>
-                <Text style={styles.emptyEpText}>
-                  Bölüm listesi Xtream API üzerinden yüklenir veya doğrudan oynatılır.
-                </Text>
-              </View>
+              <ActivityIndicator color="#FFFFFF" style={{ marginVertical: 20 }} />
             ) : (
-              <>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.seasonTabs}
-                >
-                  {seasons.map((s) => {
-                    const active = s === selectedSeason;
-                    return (
-                      <PrismPressable
-                        key={s}
-                        style={[styles.seasonTab, active && styles.seasonTabActive]}
-                        onPress={() => setSelectedSeason(s)}
-                      >
-                        <Text style={[styles.seasonTabText, active && styles.seasonTabTextActive]}>
-                          {s}. Sezon
+              <View style={styles.epList}>
+                {currentSeasonEps.map((ep) => {
+                  const wp = epProgressMap[ep.id];
+                  const pct =
+                    wp && wp.durationSec > 0
+                      ? Math.max(0.06, Math.min(1, wp.positionSec / wp.durationSec))
+                      : 0;
+                  return (
+                    <PrismPressable
+                      key={ep.id}
+                      style={styles.epCard}
+                      onPress={() => handlePlayEpisode(ep)}
+                    >
+                      <View style={styles.epThumbBox}>
+                        {ep.stillUrl || posterUri ? (
+                          <Image
+                            source={{ uri: ep.stillUrl || posterUri }}
+                            style={styles.epThumb}
+                            contentFit="cover"
+                          />
+                        ) : null}
+                        {pct > 0 ? (
+                          <View style={styles.epTrack}>
+                            <View style={[styles.epFill, { width: `${Math.round(pct * 100)}%` }]} />
+                          </View>
+                        ) : null}
+                      </View>
+                      <View style={styles.epInfo}>
+                        <Text style={styles.epTitle} numberOfLines={1}>
+                          {ep.episodeNum}. {ep.title}
                         </Text>
-                      </PrismPressable>
-                    );
-                  })}
-                </ScrollView>
-
-                <View style={styles.episodeGroup}>
-                  {currentSeasonEps.map((ep, idx) => {
-                    const wp = epProgressMap[ep.id];
-                    const pct = wp && wp.durationSec > 0 ? Math.min(1, wp.positionSec / wp.durationSec) : 0;
-                    const isLast = idx === currentSeasonEps.length - 1;
-                    const numLabel = String(ep.episodeNum).padStart(2, '0');
-
-                    return (
-                      <PrismPressable
-                        key={ep.id}
-                        style={[styles.epRow, !isLast && styles.rowBorder]}
-                        onPress={() => {
-                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                          setNowPlaying(
-                            {
-                              ...item,
-                              id: ep.id,
-                              name: `${item.name} · S${ep.seasonNum}B${ep.episodeNum}`,
-                              streamUrl: ep.streamUrl,
-                              containerExt: ep.containerExt,
-                            },
-                            { episodeQueue: currentSeasonEps, seekSec: wp?.positionSec || 0 }
-                          );
-                          router.push('/player');
-                        }}
-                      >
-                        <Text style={styles.epNum}>{numLabel}</Text>
-                        <View style={styles.epBody}>
-                          <Text style={styles.epTitle} numberOfLines={1}>
-                            {ep.title}
+                        <Text style={styles.epMeta} numberOfLines={1}>
+                          {ep.durationLabel || '48 dk'}
+                        </Text>
+                        {ep.plot ? (
+                          <Text style={styles.epPlot} numberOfLines={1}>
+                            {ep.plot}
                           </Text>
-                          <Text style={styles.epSub} numberOfLines={1}>
-                            {ep.durationLabel || 'Bölüm'}
-                          </Text>
-                          {pct > 0 ? (
-                            <View style={styles.epProgressTrack}>
-                              <View style={[styles.epProgressFill, { width: `${Math.round(pct * 100)}%` }]} />
-                            </View>
-                          ) : null}
-                        </View>
-                        <View style={styles.epPlayCircle}>
-                          <Ionicons name="play" size={13} color="#FFFFFF" />
-                        </View>
-                      </PrismPressable>
-                    );
-                  })}
-                </View>
-              </>
+                        ) : null}
+                      </View>
+                    </PrismPressable>
+                  );
+                })}
+              </View>
             )}
           </View>
         ) : null}
-      </ScrollView>
-    </View>
+      </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: PRISM_COLORS.oledBlack },
-  center: { alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
-  notFoundText: { color: '#FFFFFF', fontSize: 16, fontWeight: '500' },
-  navBar: {
+  screen: {
+    flex: 1,
+    backgroundColor: PRISM_COLORS.oledBlack,
+  },
+  scrollContent: {
+    paddingBottom: 60,
+  },
+  heroArea: {
+    paddingHorizontal: 16,
+    paddingBottom: 20,
+    gap: 24,
+  },
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 10,
   },
-  navOrb: {
+  topRightBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  glassCircleBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: PRISM_COLORS.bentoBorderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollContent: {
-    paddingHorizontal: 16,
+  posterMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
     gap: 16,
   },
-  splitHeader: {
-    flexDirection: 'row',
-    gap: 14,
-    alignItems: 'flex-start',
-  },
   posterBox: {
-    width: 118,
-    height: 177,
+    width: 112,
+    aspectRatio: 2 / 3,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: PRISM_COLORS.bentoBorderStrong,
+    backgroundColor: PRISM_COLORS.surfaceCard,
   },
   posterImg: {
     width: '100%',
     height: '100%',
   },
-  posterFallback: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: PRISM_COLORS.bentoElevated,
-  },
   metaCol: {
     flex: 1,
-    gap: 6,
+    gap: 4,
+    paddingBottom: 2,
   },
-  title: {
-    color: '#FFFFFF',
-    fontSize: 21,
-    fontWeight: '700',
-    letterSpacing: -0.4,
-    lineHeight: 26,
-  },
-  metaLine: {
+  genreLabel: {
+    fontSize: 12,
+    fontWeight: '500',
     color: PRISM_COLORS.textSecondary,
+  },
+  titleText: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: '#FFFFFF',
+  },
+  subMeta: {
     fontSize: 13,
     fontWeight: '500',
+    color: PRISM_COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
-  genrePill: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 4,
+  },
+  techBadge: {
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    paddingHorizontal: 6,
     paddingVertical: 3,
     borderRadius: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
   },
-  genreText: {
-    color: '#FFFFFF',
+  techBadgeText: {
     fontSize: 11,
     fontWeight: '600',
+    color: PRISM_COLORS.textSecondary,
   },
-  plotText: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 2,
+  body: {
+    paddingHorizontal: 16,
+    gap: 20,
   },
-  primaryBtn: {
+  primaryPill: {
     width: '100%',
-    height: 48,
-    borderRadius: 12,
     backgroundColor: '#FFFFFF',
+    borderRadius: 9999,
+    paddingVertical: 13,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  primaryBtnText: {
+  primaryPillText: {
     color: '#000000',
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: -0.2,
   },
-  downloadRow: {
-    height: 46,
-    borderRadius: 12,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    paddingHorizontal: 14,
+  plotText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: PRISM_COLORS.textSecondary,
+  },
+  episodesSection: {
+    gap: 12,
+  },
+  seasonHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  downloadLeft: {
+  seasonPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 9999,
   },
-  downloadLabel: {
+  seasonPillText: {
     color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  episodesSection: {
-    gap: 12,
-    marginTop: 4,
-  },
-  sectionTitle: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-  },
-  emptyEpCard: {
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderRadius: 12,
-    padding: 18,
-  },
-  emptyEpText: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  seasonTabs: {
-    gap: 8,
-  },
-  seasonTab: {
-    height: 34,
-    paddingHorizontal: 14,
-    borderRadius: 17,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  seasonTabActive: {
-    backgroundColor: '#FFFFFF',
-  },
-  seasonTabText: {
-    color: PRISM_COLORS.textSecondary,
     fontSize: 13,
     fontWeight: '600',
   },
-  seasonTabTextActive: {
-    color: '#000000',
+  epCount: {
+    fontSize: 12,
+    color: PRISM_COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
-  episodeGroup: {
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderRadius: 14,
-    overflow: 'hidden',
-  },
-  epRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+  epList: {
     gap: 12,
   },
-  rowBorder: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
+  epCard: {
+    backgroundColor: PRISM_COLORS.surfaceCard,
+    borderRadius: 12,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
-  epNum: {
-    width: 24,
-    color: PRISM_COLORS.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-    textAlign: 'center',
+  epThumbBox: {
+    width: 128,
+    aspectRatio: 16 / 9,
+    borderRadius: 6,
+    overflow: 'hidden',
+    backgroundColor: PRISM_COLORS.bentoElevated,
   },
-  epBody: {
+  epThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  epTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 3,
+    backgroundColor: 'rgba(44, 44, 46, 0.7)',
+  },
+  epFill: {
+    height: '100%',
+    backgroundColor: '#FFFFFF',
+  },
+  epInfo: {
     flex: 1,
     gap: 3,
+    minWidth: 0,
   },
   epTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  epMeta: {
+    fontSize: 12,
+    color: PRISM_COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  epPlot: {
+    fontSize: 12,
+    color: PRISM_COLORS.textSecondary,
+  },
+  centerBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  emptyTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  backFallback: {
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: 9999,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+  },
+  backFallbackText: {
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '600',
-  },
-  epSub: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 12,
-  },
-  epProgressTrack: {
-    height: 2.5,
-    borderRadius: 1.5,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    marginTop: 4,
-    overflow: 'hidden',
-  },
-  epProgressFill: {
-    height: 2.5,
-    backgroundColor: '#FFFFFF',
-  },
-  epPlayCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

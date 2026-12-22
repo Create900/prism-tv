@@ -25,6 +25,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="movies" />
         <Tabs.Screen name="series" />
         <Tabs.Screen name="downloads" />
+        <Tabs.Screen name="settings" />
       </Tabs>
       <SpatialSplitDock />
     </View>
