@@ -18,6 +18,8 @@ export type PrismSymbolName =
   | 'pause.fill'
   | 'plus'
   | 'checkmark'
+  | 'checkmark.circle.fill'
+  | 'stop.circle'
   | 'magnifyingglass'
   | 'xmark'
   | 'chevron.left'
@@ -78,6 +80,8 @@ const WEB_ICON_MAP: Record<PrismSymbolName, keyof typeof Ionicons.glyphMap> = {
   'pause.fill': 'pause',
   plus: 'add',
   checkmark: 'checkmark',
+  'checkmark.circle.fill': 'checkmark-circle',
+  'stop.circle': 'stop-circle-outline',
   magnifyingglass: 'search',
   xmark: 'close',
   'chevron.left': 'chevron-back',

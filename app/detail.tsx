@@ -20,7 +20,15 @@ import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { getStreamById, getWatchProgressForSeries, getWatchProgressForStream } from '@/db/database';
 import { fetchXtreamSeriesEpisodes, fetchXtreamVodInfo } from '@/providers/xtreamAdapter';
-import { enqueueOfflineDownloads, isHlsDownloadUrl, startOfflineDownload } from '@/services/downloadManager';
+import {
+  enqueueOfflineDownloads,
+  isDownloadQueued,
+  isHlsDownloadUrl,
+  pauseOfflineDownload,
+  removeOfflineDownload,
+  resumeOfflineDownload,
+  startOfflineDownload,
+} from '@/services/downloadManager';
 import { fetchOrGetTmdbEnrichment } from '@/services/tmdbService';
 import {
   DownloadItem,
@@ -46,6 +54,7 @@ export default function DetailScreen() {
     setNowPlaying,
     upsertDownloadState,
     updateDownloadProgress,
+    removeDownloadState,
   } = usePrismStore();
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
@@ -147,14 +156,29 @@ export default function DetailScreen() {
     router.push('/player');
   };
 
-  const handlePlayEpisode = (ep: SeriesEpisode) => {
+  const formatEpisodeDownloadTitle = (seriesName: string, ep: SeriesEpisode) => {
+    const sPad = String(ep.seasonNum).padStart(2, '0');
+    const ePad = String(ep.episodeNum).padStart(2, '0');
+    return `${seriesName} - S${sPad}B${ePad}`;
+  };
+
+  const handlePlayEpisode = (ep: SeriesEpisode, offlineItem?: DownloadItem) => {
     if (!item) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const epStreamId = `${item.id}_ep_${ep.id}`;
+    const matchedOffline =
+      offlineItem ??
+      downloads.find(
+        (d) =>
+          (d.id === `dl-${item.id}-ep-${ep.id}` || d.streamId === epStreamId) &&
+          d.status === 'done' &&
+          Boolean(d.localUri)
+      );
     const epStream: StreamItem = {
       ...item,
       id: ep.id,
       name: `${item.name} · S${ep.seasonNum} B${ep.episodeNum}`,
-      streamUrl: ep.streamUrl,
+      streamUrl: matchedOffline?.localUri || ep.streamUrl,
       containerExt: ep.containerExt,
     };
     setNowPlaying(epStream, {
@@ -196,12 +220,12 @@ export default function DetailScreen() {
     );
   };
 
-  const startBatchEpisodes = async (epsToQueue: SeriesEpisode[]) => {
+  const startBatchEpisodes = async (epsToQueue: SeriesEpisode[], silent = false) => {
     if (!item || epsToQueue.length === 0) return;
     const dlItems: DownloadItem[] = epsToQueue.map((ep) => ({
       id: `dl-${item.id}-ep-${ep.id}`,
       streamId: `${item.id}_ep_${ep.id}`,
-      title: `${item.name} · S${ep.seasonNum} B${ep.episodeNum}`,
+      title: formatEpisodeDownloadTitle(item.name, ep),
       subtitle: ep.title || `Sezon ${ep.seasonNum} Bölüm ${ep.episodeNum}`,
       remoteUrl: ep.streamUrl,
       localUri: '',
@@ -218,6 +242,7 @@ export default function DetailScreen() {
       (queuedItem) => upsertDownloadState(queuedItem)
     );
 
+    if (silent) return;
     if (queued === 0) {
       Alert.alert('Bilgi', 'Seçilen bölümler zaten indirilmiş veya HLS akışı olduğu için indirilemiyor.');
     } else {
@@ -226,6 +251,86 @@ export default function DetailScreen() {
         `${queued} bölüm sıraya alındı${skipped > 0 ? ` (${skipped} atlandı)` : ''}. Arşiv sekmesinden takip edebilirsiniz.`
       );
     }
+  };
+
+  const handleEpisodeDownloadAction = (ep: SeriesEpisode) => {
+    if (!item) return;
+    Haptics.selectionAsync().catch(() => {});
+    const epStreamId = `${item.id}_ep_${ep.id}`;
+    const epDlId = `dl-${item.id}-ep-${ep.id}`;
+    const existing = downloads.find((d) => d.id === epDlId || d.streamId === epStreamId);
+
+    if (existing?.status === 'done') {
+      Alert.alert(existing.title, 'Bu bölüm çevrimdışı olarak indirildi.', [
+        {
+          text: 'Çevrimdışı Oynat',
+          onPress: () => handlePlayEpisode(ep, existing),
+        },
+        {
+          text: 'İndirmeyi Sil',
+          style: 'destructive',
+          onPress: () => {
+            void removeOfflineDownload(existing);
+            removeDownloadState(existing.id);
+          },
+        },
+        { text: 'Vazgeç', style: 'cancel' },
+      ]);
+      return;
+    }
+
+    if (existing?.status === 'downloading') {
+      const pct = Math.round((existing.progress || 0) * 100);
+      Alert.alert(existing.title, `İndiriliyor (%${pct})`, [
+        {
+          text: 'Duraklat',
+          onPress: () => {
+            void pauseOfflineDownload(existing, (id, p, st, extra) =>
+              updateDownloadProgress(id, p, st, extra)
+            );
+          },
+        },
+        {
+          text: 'İptal Et',
+          style: 'destructive',
+          onPress: () => {
+            void removeOfflineDownload(existing);
+            removeDownloadState(existing.id);
+          },
+        },
+        { text: 'Vazgeç', style: 'cancel' },
+      ]);
+      return;
+    }
+
+    if (existing?.status === 'paused') {
+      const queued = isDownloadQueued(existing.id) || existing.sizeLabel === 'Sırada';
+      if (queued) {
+        Alert.alert(existing.title, 'Bu bölüm indirme sırasında bekliyor.', [
+          {
+            text: 'Sıradan Çıkar',
+            style: 'destructive',
+            onPress: () => {
+              void removeOfflineDownload(existing);
+              removeDownloadState(existing.id);
+            },
+          },
+          { text: 'Vazgeç', style: 'cancel' },
+        ]);
+      } else {
+        void resumeOfflineDownload(existing, (id, p, st, extra) =>
+          updateDownloadProgress(id, p, st, extra)
+        );
+      }
+      return;
+    }
+
+    if (!ep.streamUrl || isHlsDownloadUrl(ep.streamUrl)) {
+      Alert.alert('İndirme', 'Canlı veya HLS akışları doğrudan indirilemez.');
+      return;
+    }
+
+    void startBatchEpisodes([ep], true);
   };
 
   const handleBatchDownload = () => {
@@ -485,40 +590,82 @@ export default function DetailScreen() {
                     wp && wp.durationSec > 0
                       ? Math.max(0.06, Math.min(1, wp.positionSec / wp.durationSec))
                       : 0;
+                  const epStreamId = `${item.id}_ep_${ep.id}`;
+                  const epDlId = `dl-${item.id}-ep-${ep.id}`;
+                  const epDownload = downloads.find(
+                    (d) => d.id === epDlId || d.streamId === epStreamId
+                  );
+                  const isDownloading = epDownload?.status === 'downloading';
+                  const isDone = epDownload?.status === 'done';
+                  const isPaused = epDownload?.status === 'paused';
+                  const isQueued =
+                    isPaused && (isDownloadQueued(epDownload.id) || epDownload.sizeLabel === 'Sırada');
+                  const dlPct = Math.round((epDownload?.progress || 0) * 100);
+
                   return (
-                    <PrismPressable
-                      key={ep.id}
-                      style={styles.epCard}
-                      onPress={() => handlePlayEpisode(ep)}
-                    >
-                      <View style={styles.epThumbBox}>
-                        {ep.stillUrl || posterUri ? (
-                          <Image
-                            source={{ uri: ep.stillUrl || posterUri }}
-                            style={styles.epThumb}
-                            contentFit="cover"
-                          />
-                        ) : null}
-                        {pct > 0 ? (
-                          <View style={styles.epTrack}>
-                            <View style={[styles.epFill, { width: `${Math.round(pct * 100)}%` }]} />
-                          </View>
-                        ) : null}
-                      </View>
-                      <View style={styles.epInfo}>
-                        <Text style={styles.epTitle} numberOfLines={1}>
-                          {ep.episodeNum}. {ep.title}
-                        </Text>
-                        <Text style={styles.epMeta} numberOfLines={1}>
-                          {ep.durationLabel || '48 dk'}
-                        </Text>
-                        {ep.plot ? (
-                          <Text style={styles.epPlot} numberOfLines={1}>
-                            {ep.plot}
+                    <View key={ep.id} style={styles.epCard}>
+                      <PrismPressable
+                        style={styles.epMainTap}
+                        onPress={() => handlePlayEpisode(ep)}
+                      >
+                        <View style={styles.epThumbBox}>
+                          {ep.stillUrl || posterUri ? (
+                            <Image
+                              source={{ uri: ep.stillUrl || posterUri }}
+                              style={styles.epThumb}
+                              contentFit="cover"
+                            />
+                          ) : null}
+                          {pct > 0 ? (
+                            <View style={styles.epTrack}>
+                              <View style={[styles.epFill, { width: `${Math.round(pct * 100)}%` }]} />
+                            </View>
+                          ) : null}
+                        </View>
+                        <View style={styles.epInfo}>
+                          <Text style={styles.epTitle} numberOfLines={1}>
+                            {ep.episodeNum}. {ep.title}
                           </Text>
-                        ) : null}
-                      </View>
-                    </PrismPressable>
+                          <Text style={styles.epMeta} numberOfLines={1}>
+                            {ep.durationLabel || '48 dk'}
+                          </Text>
+                          {ep.plot ? (
+                            <Text style={styles.epPlot} numberOfLines={1}>
+                              {ep.plot}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </PrismPressable>
+
+                      <PrismPressable
+                        style={styles.epDownloadBtn}
+                        onPress={() => handleEpisodeDownloadAction(ep)}
+                        hitSlop={8}
+                        accessibilityLabel="Bölüm İndir"
+                      >
+                        {isDone ? (
+                          <PrismIcon name="checkmark.circle.fill" size={22} color="#30D158" />
+                        ) : isDownloading ? (
+                          <View style={styles.epProgressCol}>
+                            <PrismIcon name="stop.circle" size={20} color="#D4AF7A" />
+                            <Text style={styles.epProgressText}>%{dlPct}</Text>
+                          </View>
+                        ) : isPaused ? (
+                          <View style={styles.epProgressCol}>
+                            <PrismIcon
+                              name={isQueued ? 'stop.circle' : 'arrow.down.circle'}
+                              size={20}
+                              color={isQueued ? PRISM_COLORS.textSecondary : '#FFFFFF'}
+                            />
+                            <Text style={styles.epProgressText}>
+                              {isQueued ? 'Sırada' : `%${dlPct}`}
+                            </Text>
+                          </View>
+                        ) : (
+                          <PrismIcon name="arrow.down.circle" size={22} color="#FFFFFF" />
+                        )}
+                      </PrismPressable>
+                    </View>
                   );
                 })}
               </View>
@@ -765,7 +912,31 @@ const styles = StyleSheet.create({
     padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
+  },
+  epMainTap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
+    minWidth: 0,
+  },
+  epDownloadBtn: {
+    width: 42,
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  epProgressCol: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  epProgressText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: PRISM_COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   epThumbBox: {
     width: 128,

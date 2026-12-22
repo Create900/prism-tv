@@ -49,6 +49,10 @@ export function isDownloadActive(id: string): boolean {
   return activeTasks.has(id) || activeNativeIds.has(id) || startingIds.has(id);
 }
 
+export function isDownloadQueued(id: string): boolean {
+  return batchQueue.some((q) => q.id === id);
+}
+
 function getExtFromUri(uri: string, fallback = 'mp4'): string {
   const extMatch = uri.match(/\.([a-z0-9]{2,5})(\?|$)/i);
   return (extMatch?.[1] || fallback).toLowerCase();
@@ -536,6 +540,10 @@ export async function pauseOfflineDownload(
 }
 
 export async function removeOfflineDownload(item: DownloadItem): Promise<void> {
+  const qIdx = batchQueue.findIndex((q) => q.id === item.id);
+  if (qIdx >= 0) {
+    batchQueue.splice(qIdx, 1);
+  }
   if (Platform.OS === 'ios' && PrismBgDownload) {
     try {
       await PrismBgDownload.cancelBackgroundDownload(item.id);

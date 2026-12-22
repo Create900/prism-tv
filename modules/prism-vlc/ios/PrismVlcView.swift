@@ -51,6 +51,9 @@ public final class PrismVlcView: ExpoView {
   private var pendingSubtitleDelayMs: Int = 0
 
   private var hasEmittedLoad: Bool = false
+  private var didApplyAspectOnFirstTime: Bool = false
+  private var aspectRatioCStr: UnsafeMutablePointer<CChar>?
+  private var cropGeometryCStr: UnsafeMutablePointer<CChar>?
   private var lastReportedAudioCount: Int = 0
   private var lastReportedSubCount: Int = 0
   private var lastProgressEmit: TimeInterval = 0
@@ -78,6 +81,14 @@ public final class PrismVlcView: ExpoView {
   deinit {
     NotificationCenter.default.removeObserver(self)
     delegateProxy = nil
+    if let ptr = aspectRatioCStr {
+      free(ptr)
+      aspectRatioCStr = nil
+    }
+    if let ptr = cropGeometryCStr {
+      free(ptr)
+      cropGeometryCStr = nil
+    }
     if let p = player {
       player = nil
       p.delegate = nil
@@ -91,9 +102,7 @@ public final class PrismVlcView: ExpoView {
   public override func layoutSubviews() {
     super.layoutSubviews()
     drawableView.frame = bounds
-    if aspectRatioMode == "fill" || aspectRatioMode == "stretch" {
-      applyAspectRatio()
-    }
+    applyAspectRatio()
   }
 
   public override func removeFromSuperview() {
@@ -204,43 +213,71 @@ public final class PrismVlcView: ExpoView {
     }
   }
 
+  private func setVideoAspectRatioCString(_ value: String?) {
+    guard let p = player else { return }
+    let oldPtr = aspectRatioCStr
+    if let value = value, let dup = strdup(value) {
+      aspectRatioCStr = dup
+      p.videoAspectRatio = dup
+    } else {
+      aspectRatioCStr = nil
+      p.videoAspectRatio = nil
+    }
+    if let oldPtr = oldPtr {
+      free(oldPtr)
+    }
+  }
+
+  private func setVideoCropGeometryCString(_ value: String?) {
+    guard let p = player else { return }
+    let oldPtr = cropGeometryCStr
+    if let value = value, let dup = strdup(value) {
+      cropGeometryCStr = dup
+      p.videoCropGeometry = dup
+    } else {
+      cropGeometryCStr = nil
+      p.videoCropGeometry = nil
+    }
+    if let oldPtr = oldPtr {
+      free(oldPtr)
+    }
+  }
+
   private func applyAspectRatio() {
     guard let p = player else { return }
     switch aspectRatioMode {
     case "16:9":
-      p.videoCropGeometry = nil
-      if let ptr = ("16:9" as NSString).utf8String {
-        p.videoAspectRatio = UnsafeMutablePointer(mutating: ptr)
-      }
-    case "4:3":
-      p.videoCropGeometry = nil
-      if let ptr = ("4:3" as NSString).utf8String {
-        p.videoAspectRatio = UnsafeMutablePointer(mutating: ptr)
-      }
-    case "stretch":
-      p.videoCropGeometry = nil
       p.scaleFactor = 0
+      setVideoCropGeometryCString(nil)
+      setVideoAspectRatioCString("16:9")
+    case "4:3":
+      p.scaleFactor = 0
+      setVideoCropGeometryCString(nil)
+      setVideoAspectRatioCString("4:3")
+    case "stretch":
+      p.scaleFactor = 0
+      setVideoCropGeometryCString(nil)
       let w = Int(bounds.width.rounded())
       let h = Int(bounds.height.rounded())
-      if w > 0 && h > 0, let ptr = ("\(w):\(h)" as NSString).utf8String {
-        p.videoAspectRatio = UnsafeMutablePointer(mutating: ptr)
+      if w > 0 && h > 0 {
+        setVideoAspectRatioCString("\(w):\(h)")
       } else {
-        p.videoAspectRatio = nil
+        setVideoAspectRatioCString(nil)
       }
     case "fill":
-      p.videoAspectRatio = nil
       p.scaleFactor = 0
+      setVideoAspectRatioCString(nil)
       let w = Int(bounds.width.rounded())
       let h = Int(bounds.height.rounded())
-      if w > 0 && h > 0, let ptr = ("\(w):\(h)" as NSString).utf8String {
-        p.videoCropGeometry = UnsafeMutablePointer(mutating: ptr)
+      if w > 0 && h > 0 {
+        setVideoCropGeometryCString("\(w):\(h)")
       } else {
-        p.videoCropGeometry = nil
+        setVideoCropGeometryCString(nil)
       }
     default:
       p.scaleFactor = 0
-      p.videoAspectRatio = nil
-      p.videoCropGeometry = nil
+      setVideoAspectRatioCString(nil)
+      setVideoCropGeometryCString(nil)
     }
   }
 
@@ -369,6 +406,7 @@ public final class PrismVlcView: ExpoView {
   private func startPlayback() {
     stopPlayer()
     hasEmittedLoad = false
+    didApplyAspectOnFirstTime = false
     lastReportedAudioCount = 0
     lastReportedSubCount = 0
     lastProgressEmit = 0
@@ -509,6 +547,10 @@ public final class PrismVlcView: ExpoView {
     if !hasEmittedLoad {
       hasEmittedLoad = true
       onLoad(["engine": "VLCKit", "yadif2x": deinterlaceYadif2x])
+    }
+    if !didApplyAspectOnFirstTime {
+      didApplyAspectOnFirstTime = true
+      applyAspectRatio()
     }
 
     guard now - lastProgressEmit >= 0.45 else { return }

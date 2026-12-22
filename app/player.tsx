@@ -690,6 +690,10 @@ export default function PlayerScreen() {
   };
 
   const isLive = nowPlaying.kind === 'live';
+  const isLandscape = screenWidth > screenHeight;
+  const hudTopOffset = isLandscape
+    ? Math.max(Math.min(insets.top, 16), 12)
+    : Math.max(insets.top + 8, 16);
   const progressRatio =
     !isLive && progressState.duration > 0
       ? Math.max(0, Math.min(1, progressState.currentTime / progressState.duration))
@@ -898,7 +902,7 @@ export default function PlayerScreen() {
 
       {/* 2x Hold Pill */}
       {isHold2x ? (
-        <View style={[styles.hold2xWrap, { top: Math.max(insets.top + 14, 24) }]} pointerEvents="none">
+        <View style={[styles.hold2xWrap, { top: isLandscape ? 14 : Math.max(insets.top + 14, 24) }]} pointerEvents="none">
           <LiquidGlassSurface style={styles.hold2xPill} tintColor="rgba(16, 16, 20, 0.85)">
             <PrismIcon name="forward.fill" size={12} color="#D4AF7A" />
             <Text style={styles.hold2xText}>2x Hızda</Text>
@@ -908,7 +912,7 @@ export default function PlayerScreen() {
 
       {/* Brightness / Volume OSD */}
       {osdIndicator ? (
-        <View style={[styles.osdWrap, { top: Math.max(insets.top + 52, 64) }]} pointerEvents="none">
+        <View style={[styles.osdWrap, { top: isLandscape ? 52 : Math.max(insets.top + 52, 64) }]} pointerEvents="none">
           <LiquidGlassSurface style={styles.osdPill} tintColor="rgba(16, 16, 20, 0.85)">
             <PrismIcon
               name={
@@ -1025,9 +1029,10 @@ export default function PlayerScreen() {
           style={[
             styles.hudLayer,
             {
-              paddingTop: Math.max(insets.top + 8, 16),
-              paddingBottom: Math.max(insets.bottom + 10, 18),
-              paddingHorizontal: Math.max(insets.left, insets.right, 22),
+              paddingTop: hudTopOffset,
+              paddingBottom: isLandscape ? Math.max(insets.bottom, 14) : Math.max(insets.bottom + 10, 18),
+              paddingLeft: isLandscape ? Math.max(insets.left, 20) : Math.max(insets.left, 16),
+              paddingRight: isLandscape ? Math.max(insets.right, 20) : Math.max(insets.right, 16),
             },
           ]}
           pointerEvents="box-none"
@@ -1418,7 +1423,7 @@ export default function PlayerScreen() {
           <View
             style={[
               styles.drawerTopRow,
-              { paddingTop: Math.max(insets.top + 8, 20) },
+              { paddingTop: hudTopOffset },
             ]}
           >
             <PrismPressable onPress={() => setDrawerOpen(false)} accessibilityLabel="Kapat">
