@@ -44,6 +44,7 @@ public final class PrismVlcView: ExpoView {
   private var isPausedState: Bool = false
   private var isMutedState: Bool = false
   private var aspectRatioMode: String = "contain"
+  private var currentPlaybackRate: Float = 1.0
   private var wasPlayingBeforeInterruption: Bool = false
   private var pendingSubtitleUri: String?
   private var pendingSubtitleDelayMs: Int = 0
@@ -52,11 +53,15 @@ public final class PrismVlcView: ExpoView {
   private var lastReportedAudioCount: Int = 0
   private var lastReportedSubCount: Int = 0
   private var lastProgressEmit: TimeInterval = 0
+  private var lastStatsEmit: TimeInterval = 0
+  private var lastDisplayedPictures: Int32 = 0
+  private var lastDisplayedTime: TimeInterval = 0
 
   let onLoad = EventDispatcher()
   let onError = EventDispatcher()
   let onProgress = EventDispatcher()
   let onTracksLoaded = EventDispatcher()
+  let onStats = EventDispatcher()
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -182,6 +187,14 @@ public final class PrismVlcView: ExpoView {
   func setAspectRatio(_ mode: String) {
     aspectRatioMode = mode
     applyAspectRatio()
+  }
+
+  func setPlaybackRate(_ rate: Double) {
+    let clamped = Float(max(0.25, min(4.0, rate)))
+    currentPlaybackRate = clamped
+    if let p = player, p.rate != clamped {
+      p.rate = clamped
+    }
   }
 
   private func applyAspectRatio() {
@@ -352,6 +365,9 @@ public final class PrismVlcView: ExpoView {
     lastReportedAudioCount = 0
     lastReportedSubCount = 0
     lastProgressEmit = 0
+    lastStatsEmit = 0
+    lastDisplayedPictures = 0
+    lastDisplayedTime = 0
 
     guard let mediaURL = URL(string: currentUrl) else {
       onError(["message": "Geçersiz yayın adresi: \(currentUrl)"])
@@ -418,6 +434,7 @@ public final class PrismVlcView: ExpoView {
 
     vlcPlayer.media = media
     vlcPlayer.audio?.isMuted = isMutedState
+    vlcPlayer.rate = currentPlaybackRate
     if pendingSubtitleDelayMs != 0 {
       vlcPlayer.currentVideoSubTitleDelay = pendingSubtitleDelayMs * 1000
     }
@@ -462,9 +479,13 @@ public final class PrismVlcView: ExpoView {
         p.currentVideoSubTitleDelay = pendingSubtitleDelayMs * 1000
       }
       p.audio?.isMuted = isMutedState
+      if p.rate != currentPlaybackRate {
+        p.rate = currentPlaybackRate
+      }
       applyAspectRatio()
       applyPendingSubtitle()
       emitTracksIfReady()
+      emitStatsIfReady(force: true)
     case .error:
       onError(["message": "VLCKit yayın bağlantısını açamadı."])
     default:
@@ -494,6 +515,39 @@ public final class PrismVlcView: ExpoView {
       "duration": max(0, durationSec)
     ])
     emitTracksIfReady()
+    emitStatsIfReady(force: false)
+  }
+
+  private func emitStatsIfReady(force: Bool) {
+    guard let p = player else { return }
+    let now = Date().timeIntervalSince1970
+    if !force && now - lastStatsEmit < 1.0 { return }
+    lastStatsEmit = now
+
+    let size = p.videoSize
+    let width = max(0, Int(size.width.rounded()))
+    let height = max(0, Int(size.height.rounded()))
+    let media = p.media
+    let rawBitrate = max(media?.inputBitrate ?? 0, media?.demuxBitrate ?? 0)
+    let bitrateKbps = max(0, Int((rawBitrate * 8000.0).rounded()))
+    let lostPictures = max(0, Int(media?.numberOfLostPictures ?? 0))
+    let displayed = media?.numberOfDisplayedPictures ?? 0
+
+    var fps = 0
+    if lastDisplayedTime > 0 && now > lastDisplayedTime && displayed >= lastDisplayedPictures {
+      fps = max(0, Int((Double(displayed - lastDisplayedPictures) / (now - lastDisplayedTime)).rounded()))
+    }
+    lastDisplayedPictures = displayed
+    lastDisplayedTime = now
+
+    onStats([
+      "engine": "VLCKit",
+      "width": width,
+      "height": height,
+      "bitrateKbps": bitrateKbps,
+      "fps": fps,
+      "lostPictures": lostPictures
+    ])
   }
 
   private func emitTracksIfReady() {

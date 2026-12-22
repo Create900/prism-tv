@@ -36,7 +36,7 @@ const MOTION_OPTIONS: Array<{ key: SmoothMotionMode; label: string }> = [
 const BUFFER_OPTIONS: Array<{ ms: number; shortLabel: string; label: string }> = [
   { ms: 1500, shortLabel: '1.5 sn', label: 'Hızlı (1.5 sn)' },
   { ms: 4000, shortLabel: '4 sn', label: 'Dengeli (4 sn)' },
-  { ms: 7000, shortLabel: '7 sn', label: 'Maksimum (7 sn)' },
+  { ms: 7000, shortLabel: '7 sn', label: 'Maksimum Kararlılık (7 sn)' },
 ];
 
 const USER_AGENTS = [

@@ -5,7 +5,7 @@ public final class PrismVlcModule: Module {
     Name("PrismVlc")
 
     View(PrismVlcView.self) {
-      Events("onLoad", "onError", "onProgress", "onTracksLoaded")
+      Events("onLoad", "onError", "onProgress", "onTracksLoaded", "onStats")
 
       Prop("sourceUrl") { (view: PrismVlcView, url: String) in
         view.setSourceUrl(url)
@@ -61,6 +61,10 @@ public final class PrismVlcModule: Module {
 
       Prop("networkCachingMs") { (view: PrismVlcView, ms: Int) in
         view.setNetworkCachingMs(ms)
+      }
+
+      Prop("playbackRate") { (view: PrismVlcView, rate: Double) in
+        view.setPlaybackRate(rate)
       }
 
       OnViewDidUpdateProps { (view: PrismVlcView) in

@@ -18,7 +18,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import * as Haptics from 'expo-haptics';
-import { PrismVlcView, PrismVlcViewRef, VlcTrack } from '../modules/prism-vlc';
+import { PrismVlcView, PrismVlcViewRef, VlcStats, VlcTrack } from '../modules/prism-vlc';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
@@ -30,6 +30,7 @@ import { resolveStalkerPlayback } from '@/providers/stalkerAdapter';
 import { downloadSubtitleToCache, searchOpenSubtitles } from '@/services/openSubtitles';
 import { AspectRatioMode, OpenSubtitleResult, SeriesEpisode, StreamItem } from '@/types/iptv';
 
+const PLAYBACK_RATES = [0.5, 1.0, 1.25, 1.5, 2.0] as const;
 const ASPECT_MODES: AspectRatioMode[] = ['stretch', 'contain', 'fill', '16:9'];
 const ASPECT_LABELS: Record<AspectRatioMode, string> = {
   stretch: 'Tam Doldur',
@@ -100,6 +101,16 @@ export default function PlayerScreen() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isBuffering, setIsBuffering] = useState(true);
   const [progressState, setProgressState] = useState({ currentTime: 0, duration: 0 });
+  const [playbackRate, setPlaybackRate] = useState<number>(1.0);
+  const [nerdStatsOpen, setNerdStatsOpen] = useState(false);
+  const [streamStats, setStreamStats] = useState<VlcStats>({
+    engine: activeEngine,
+    width: 0,
+    height: 0,
+    bitrateKbps: 0,
+    fps: 0,
+    lostPictures: 0,
+  });
 
   const [audioTracks, setAudioTracks] = useState<VlcTrack[]>([]);
   const [subTracks, setSubTracks] = useState<VlcTrack[]>([]);
@@ -220,6 +231,8 @@ export default function PlayerScreen() {
       setIsBuffering(true);
     } else if (status === 'readyToPlay') {
       setIsBuffering(false);
+      avPlayer.preservesPitch = true;
+      avPlayer.playbackRate = playbackRate;
       const targetSeek = pendingSeekRef.current;
       if (nowPlaying && targetSeek > 5 && didInitialSeekRef.current !== nowPlaying.id) {
         didInitialSeekRef.current = nowPlaying.id;
@@ -237,9 +250,28 @@ export default function PlayerScreen() {
     }
   });
 
+  useEventListener(avPlayer, 'playingChange', ({ isPlaying: nowActive }) => {
+    if (activeEngine !== 'AVPlayer') return;
+    if (nowActive) {
+      setIsBuffering(false);
+    }
+  });
+
+  useEventListener(avPlayer, 'videoTrackChange', ({ videoTrack }) => {
+    if (activeEngine !== 'AVPlayer') return;
+    setStreamStats({
+      engine: 'AVPlayer',
+      width: videoTrack?.size?.width ? Math.round(videoTrack.size.width) : 0,
+      height: videoTrack?.size?.height ? Math.round(videoTrack.size.height) : 0,
+      bitrateKbps: videoTrack?.bitrate ? Math.round(videoTrack.bitrate / 1000) : 0,
+      fps: videoTrack?.frameRate ? Math.round(videoTrack.frameRate) : 0,
+      lostPictures: 0,
+    });
+  });
+
   useEventListener(avPlayer, 'timeUpdate', ({ currentTime }) => {
     if (activeEngine !== 'AVPlayer' || !nowPlaying) return;
-    if (currentTime > 0 || currentTime !== progressRef.current.currentTime) {
+    if (currentTime > 0 || currentTime !== progressRef.current.currentTime || avPlayer.playing) {
       setIsBuffering(false);
     }
     const dur = Number.isFinite(avPlayer.duration) ? avPlayer.duration : 0;
@@ -300,6 +332,15 @@ export default function PlayerScreen() {
     pendingSeekRef.current = resumeSeekSec;
     fallbackAttemptedRef.current = false;
     setIsBuffering(Boolean(nowPlaying));
+    setPlaybackRate(1.0);
+    setStreamStats({
+      engine: activeEngine,
+      width: 0,
+      height: 0,
+      bitrateKbps: 0,
+      fps: 0,
+      lostPictures: 0,
+    });
     setAudioTracks([]);
     setSubTracks([]);
     setAudioIdx(undefined);
@@ -313,6 +354,13 @@ export default function PlayerScreen() {
       else avPlayer.pause();
     }
   }, [isPlaying, activeEngine, avPlayer]);
+
+  useEffect(() => {
+    if (activeEngine === 'AVPlayer') {
+      avPlayer.preservesPitch = true;
+      avPlayer.playbackRate = playbackRate;
+    }
+  }, [playbackRate, activeEngine, avPlayer]);
 
   useEffect(() => {
     if (!hudVisible || !isPlaying || drawerOpen) return;
@@ -423,6 +471,13 @@ export default function PlayerScreen() {
     setAspectRatioMode(ASPECT_MODES[(idx + 1) % ASPECT_MODES.length]);
   };
 
+  const handleCycleRate = () => {
+    Haptics.selectionAsync().catch(() => {});
+    const idx = PLAYBACK_RATES.indexOf(playbackRate as (typeof PLAYBACK_RATES)[number]);
+    const next = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
+    setPlaybackRate(next);
+  };
+
   const handlePiP = async () => {
     Haptics.selectionAsync().catch(() => {});
     if (activeEngine === 'AVPlayer' && videoViewRef.current) {
@@ -478,6 +533,7 @@ export default function PlayerScreen() {
           deinterlaceYadif2x={yadif2xEnabled}
           smoothMotionMode={smoothMotionMode}
           networkCachingMs={networkCachingMs}
+          playbackRate={playbackRate}
           audioTrackIndex={audioIdx}
           subtitleTrackIndex={subIdx}
           externalSubtitleUri={externalSubtitleUri ?? undefined}
@@ -490,6 +546,9 @@ export default function PlayerScreen() {
               vlcRef.current?.seekTo(targetSeek).catch(() => {});
             }
           }}
+          onStats={(e) => {
+            setStreamStats(e.nativeEvent);
+          }}
           onTracksLoaded={(e) => {
             setAudioTracks(e.nativeEvent.audioTracks ?? []);
             setSubTracks(e.nativeEvent.subtitleTracks ?? []);
@@ -497,9 +556,7 @@ export default function PlayerScreen() {
           onProgress={(e) => {
             const ct = e.nativeEvent.currentTime;
             const dur = e.nativeEvent.duration;
-            if (ct > 0 || ct !== progressRef.current.currentTime) {
-              setIsBuffering(false);
-            }
+            setIsBuffering(false);
             progressRef.current = { currentTime: ct, duration: dur };
             setProgressState({ currentTime: ct, duration: dur });
           }}
@@ -560,6 +617,12 @@ export default function PlayerScreen() {
             </View>
 
             <View style={styles.topRight}>
+              <PrismPressable onPress={handleCycleRate} accessibilityLabel="Oynatma Hızı">
+                <LiquidGlassSurface style={styles.fpsPill} interactive>
+                  <Text style={styles.fpsText}>{playbackRate}x</Text>
+                </LiquidGlassSurface>
+              </PrismPressable>
+
               <PrismPressable onPress={toggleYadif2x}>
                 <LiquidGlassSurface style={styles.fpsPill} interactive>
                   <Text style={styles.fpsText}>{fpsBadge}</Text>
@@ -568,6 +631,20 @@ export default function PlayerScreen() {
 
               <LiquidGlassSurface style={styles.topCapsule} interactive>
                 <View style={styles.topCapsuleRow}>
+                  <PrismPressable
+                    style={styles.capsuleIconBtn}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setNerdStatsOpen((v) => !v);
+                    }}
+                    accessibilityLabel="Yayın Teşhis Bilgisi"
+                  >
+                    <PrismIcon
+                      name="info.circle"
+                      size={16}
+                      color={nerdStatsOpen ? '#D4AF7A' : '#FFFFFF'}
+                    />
+                  </PrismPressable>
                   {Platform.OS === 'ios' ? (
                     <View style={styles.capsuleIconBtn}>
                       <VideoAirPlayButton tint="#FFFFFF" style={{ width: 20, height: 20 }} />
@@ -595,6 +672,51 @@ export default function PlayerScreen() {
               </LiquidGlassSurface>
             </View>
           </View>
+
+          {/* Nerd Stats Floating Liquid Glass Card */}
+          {nerdStatsOpen ? (
+            <LiquidGlassSurface
+              style={styles.nerdStatsCard}
+              tintColor="rgba(16, 16, 20, 0.82)"
+            >
+              <View style={styles.nerdStatsHeader}>
+                <Text style={styles.nerdStatsTitle}>YAYIN TEŞHİSİ (NERD STATS)</Text>
+                <PrismPressable onPress={() => setNerdStatsOpen(false)} hitSlop={8}>
+                  <PrismIcon name="xmark" size={12} color={PRISM_COLORS.textSecondary} />
+                </PrismPressable>
+              </View>
+              <View style={styles.nerdStatsGrid}>
+                <View style={styles.nerdStatItem}>
+                  <Text style={styles.nerdStatLabel}>MOTOR</Text>
+                  <Text style={styles.nerdStatVal}>{streamStats.engine || activeEngine}</Text>
+                </View>
+                <View style={styles.nerdStatItem}>
+                  <Text style={styles.nerdStatLabel}>ÇÖZÜNÜRLÜK</Text>
+                  <Text style={styles.nerdStatVal}>
+                    {streamStats.width > 0 && streamStats.height > 0
+                      ? `${streamStats.width}×${streamStats.height}`
+                      : 'Algılanıyor'}
+                  </Text>
+                </View>
+                <View style={styles.nerdStatItem}>
+                  <Text style={styles.nerdStatLabel}>BİT HIZI</Text>
+                  <Text style={styles.nerdStatVal}>
+                    {streamStats.bitrateKbps > 0
+                      ? streamStats.bitrateKbps >= 1000
+                        ? `${(streamStats.bitrateKbps / 1000).toFixed(1)} Mbps`
+                        : `${streamStats.bitrateKbps} kbps`
+                      : '—'}
+                  </Text>
+                </View>
+                <View style={styles.nerdStatItem}>
+                  <Text style={styles.nerdStatLabel}>FPS / DÜŞEN</Text>
+                  <Text style={styles.nerdStatVal}>
+                    {streamStats.fps > 0 ? `${streamStats.fps} fps` : '—'} · {streamStats.lostPictures}
+                  </Text>
+                </View>
+              </View>
+            </LiquidGlassSurface>
+          ) : null}
 
           {/* Center Liquid Glass Transport Controls */}
           <View style={styles.centerControls} pointerEvents="box-none">
@@ -739,6 +861,30 @@ export default function PlayerScreen() {
                 { paddingBottom: Math.max(insets.bottom + 12, 24) },
               ]}
             >
+              {/* OYNATMA HIZI */}
+              <View style={styles.drawerSection}>
+                <Text style={styles.drawerHeading}>OYNATMA HIZI</Text>
+                <View style={styles.rateRow}>
+                  {PLAYBACK_RATES.map((r) => {
+                    const selected = playbackRate === r;
+                    return (
+                      <PrismPressable
+                        key={r}
+                        style={[styles.rateChip, selected && styles.rateChipActive]}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setPlaybackRate(r);
+                        }}
+                      >
+                        <Text style={[styles.rateChipText, selected && styles.rateChipTextActive]}>
+                          {r}x
+                        </Text>
+                      </PrismPressable>
+                    );
+                  })}
+                </View>
+              </View>
+
               {/* SES PARÇASI */}
               <View style={styles.drawerSection}>
                 <Text style={styles.drawerHeading}>SES PARÇASI</Text>
@@ -1319,5 +1465,73 @@ const styles = StyleSheet.create({
   zapSub: {
     fontSize: 11,
     color: PRISM_COLORS.textSecondary,
+  },
+  nerdStatsCard: {
+    alignSelf: 'flex-start',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+    minWidth: 250,
+    maxWidth: 340,
+  },
+  nerdStatsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  nerdStatsTitle: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+    color: '#D4AF7A',
+  },
+  nerdStatsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  nerdStatItem: {
+    minWidth: 105,
+    gap: 2,
+  },
+  nerdStatLabel: {
+    fontSize: 9,
+    fontWeight: '600',
+    letterSpacing: 0.5,
+    color: PRISM_COLORS.textSecondary,
+  },
+  nerdStatVal: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
+  },
+  rateRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  rateChip: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+    backgroundColor: 'rgba(28, 28, 30, 0.7)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  rateChipActive: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  rateChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
+  },
+  rateChipTextActive: {
+    color: '#000000',
   },
 });

@@ -51,7 +51,9 @@ export type PrismSymbolName =
   | 'antenna.radiowaves.left.and.right'
   | 'globe'
   | 'sparkles'
-  | 'iphone';
+  | 'iphone'
+  | 'info.circle'
+  | 'speedometer';
 
 const WEB_ICON_MAP: Record<PrismSymbolName, keyof typeof Ionicons.glyphMap> = {
   tv: 'tv-outline',
@@ -102,6 +104,8 @@ const WEB_ICON_MAP: Record<PrismSymbolName, keyof typeof Ionicons.glyphMap> = {
   globe: 'globe-outline',
   sparkles: 'sparkles-outline',
   iphone: 'phone-portrait-outline',
+  'info.circle': 'information-circle-outline',
+  speedometer: 'speedometer-outline',
 };
 
 interface PrismIconProps {

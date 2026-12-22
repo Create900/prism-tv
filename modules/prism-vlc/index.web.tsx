@@ -7,13 +7,22 @@ export interface VlcTrack {
   name: string;
 }
 
+export interface VlcStats {
+  engine: string;
+  width: number;
+  height: number;
+  bitrateKbps: number;
+  fps: number;
+  lostPictures: number;
+}
+
 export interface PrismVlcViewProps extends ViewProps {
   sourceUrl: string;
   userAgent?: string;
   httpHeaders?: Record<string, string>;
   paused?: boolean;
   muted?: boolean;
-  aspectRatio?: 'contain' | 'fill' | '16:9' | '4:3';
+  aspectRatio?: 'stretch' | 'contain' | 'fill' | '16:9' | '4:3';
   deinterlaceYadif2x?: boolean;
   smoothMotion?: boolean;
   smoothMotionMode?: 'off' | 'smooth60' | 'cinema120';
@@ -21,9 +30,12 @@ export interface PrismVlcViewProps extends ViewProps {
   subtitleDelayMs?: number;
   audioTrackIndex?: number;
   subtitleTrackIndex?: number;
+  networkCachingMs?: number;
+  playbackRate?: number;
   onLoad?: (event: { nativeEvent: { engine: string; yadif2x: boolean } }) => void;
   onError?: (event: { nativeEvent: { message: string } }) => void;
   onProgress?: (event: { nativeEvent: { currentTime: number; duration: number } }) => void;
+  onStats?: (event: { nativeEvent: VlcStats }) => void;
   onTracksLoaded?: (event: {
     nativeEvent: { audioTracks: VlcTrack[]; subtitleTracks: VlcTrack[] };
   }) => void;
