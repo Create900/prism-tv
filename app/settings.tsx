@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Switch,
@@ -16,10 +15,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismPressable } from '@/components/PrismPressable';
 import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_CARD_STYLE, PRISM_COLORS, PRISM_CRYSTAL_FACET_BORDER } from '@/theme/prismTheme';
-import { Category, SmoothMotionMode } from '@/types/iptv';
+import { Category, SmoothMotionMode, UiAnimationMode } from '@/types/iptv';
 import {
   deleteProfileAndData,
   getAllCategoriesForProfile,
@@ -43,6 +43,12 @@ const MOTION_OPTIONS: Array<{ key: SmoothMotionMode; label: string }> = [
   { key: 'smooth60', label: 'Akıcı 60 FPS' },
 ];
 
+const UI_ANIMATION_OPTIONS: Array<{ key: UiAnimationMode; label: string }> = [
+  { key: 'off', label: 'Kapalı' },
+  { key: 'subtle', label: 'Sade' },
+  { key: 'dynamic', label: 'Dinamik' },
+];
+
 export default function SettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -52,11 +58,13 @@ export default function SettingsScreen() {
     favorites,
     yadif2xEnabled,
     smoothMotionMode,
+    uiAnimationMode,
     liveFormat,
     userAgent,
     openSubtitlesApiKey,
     toggleYadif2x,
     setSmoothMotionMode,
+    setUiAnimationMode,
     setLiveFormat,
     setUserAgent,
     setOpenSubtitlesApiKey,
@@ -152,6 +160,7 @@ export default function SettingsScreen() {
           userAgent,
           yadif2xEnabled,
           smoothMotionMode,
+          uiAnimationMode,
           liveFormat,
           openSubtitlesApiKey,
         },
@@ -196,7 +205,7 @@ export default function SettingsScreen() {
       <SpatialBackdrop />
       <View style={styles.header}>
         <Text style={styles.title}>Ayarlar</Text>
-        <Pressable
+        <PrismPressable
           onPress={() => router.back()}
           accessibilityRole="button"
           accessibilityLabel="Ayarları kapat"
@@ -204,7 +213,7 @@ export default function SettingsScreen() {
           <LiquidGlassSurface style={styles.closeBtn} interactive>
             <Ionicons name="close" size={20} color="#FFFFFF" />
           </LiquidGlassSurface>
-        </Pressable>
+        </PrismPressable>
       </View>
 
       <ScrollView
@@ -215,26 +224,26 @@ export default function SettingsScreen() {
         <View style={styles.card}>
           {profiles.map((p) => (
             <View key={p.id} style={styles.row}>
-              <Pressable style={{ flex: 1 }} onPress={() => setActiveProfileId(p.id)}>
+              <PrismPressable style={{ flex: 1 }} onPress={() => setActiveProfileId(p.id)}>
                 <Text style={styles.rowTitle}>{p.name}</Text>
                 <Text style={styles.rowSub}>
                   {p.type.toUpperCase()} · {p.statsLabel || p.serverUrl}
                 </Text>
-              </Pressable>
+              </PrismPressable>
               {p.id === activeProfileId ? (
                 <Ionicons name="checkmark-circle" size={20} color="#30D158" />
               ) : null}
-              <Pressable
+              <PrismPressable
                 onPress={() => handleDeleteProfile(p.id, p.name)}
                 style={{ padding: 6 }}
                 accessibilityRole="button"
                 accessibilityLabel={`${p.name} hesabını sil`}
               >
                 <Ionicons name="trash-outline" size={18} color="#FF453A" />
-              </Pressable>
+              </PrismPressable>
             </View>
           ))}
-          <Pressable style={styles.row} onPress={handleResync} disabled={syncing || !activeProfile}>
+          <PrismPressable style={styles.row} onPress={handleResync} disabled={syncing || !activeProfile}>
             {syncing ? (
               <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
                 <ActivityIndicator color="#FFFFFF" size="small" />
@@ -245,12 +254,12 @@ export default function SettingsScreen() {
                 Listeyi Şimdi Yenile
               </Text>
             )}
-          </Pressable>
-          <Pressable style={styles.row} onPress={() => router.push('/onboarding')}>
+          </PrismPressable>
+          <PrismPressable style={styles.row} onPress={() => router.push('/onboarding')}>
             <Text style={{ color: '#0A84FF', fontSize: 15, fontWeight: '700' }}>
               + Yeni IPTV Hesabı Ekle
             </Text>
-          </Pressable>
+          </PrismPressable>
         </View>
 
         <Text style={styles.groupLabel}>YAYIN FORMATI & 60 FPS</Text>
@@ -258,22 +267,22 @@ export default function SettingsScreen() {
           <View style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}>
             <Text style={styles.rowTitle}>Canlı Yayın Akış Formatı</Text>
             <View style={styles.segRow}>
-              <Pressable
+              <PrismPressable
                 style={[styles.segBtn, liveFormat === 'ts' && styles.segBtnActive]}
                 onPress={() => setLiveFormat('ts')}
               >
                 <Text style={[styles.segText, liveFormat === 'ts' && styles.segTextActive]}>
                   MPEG-TS (VLCKit)
                 </Text>
-              </Pressable>
-              <Pressable
+              </PrismPressable>
+              <PrismPressable
                 style={[styles.segBtn, liveFormat === 'm3u8' && styles.segBtnActive]}
                 onPress={() => setLiveFormat('m3u8')}
               >
                 <Text style={[styles.segText, liveFormat === 'm3u8' && styles.segTextActive]}>
                   HLS .m3u8 (AVPlayer)
                 </Text>
-              </Pressable>
+              </PrismPressable>
             </View>
           </View>
           <View style={styles.row}>
@@ -287,7 +296,7 @@ export default function SettingsScreen() {
             <Text style={styles.rowTitle}>Dizi & Film Akıcı Hareket</Text>
             <View style={styles.segRow}>
               {MOTION_OPTIONS.map((opt) => (
-                <Pressable
+                <PrismPressable
                   key={opt.key}
                   style={[styles.segBtn, smoothMotionMode === opt.key && styles.segBtnActive]}
                   onPress={() => setSmoothMotionMode(opt.key)}
@@ -295,7 +304,28 @@ export default function SettingsScreen() {
                   <Text style={[styles.segText, smoothMotionMode === opt.key && styles.segTextActive]}>
                     {opt.label}
                   </Text>
-                </Pressable>
+                </PrismPressable>
+              ))}
+            </View>
+          </View>
+          <View style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}>
+            <View>
+              <Text style={styles.rowTitle}>Dokunma ve Geçiş Animasyonları</Text>
+              <Text style={styles.rowSub}>
+                Kart basma tepkisi, cam etkileşimi ve ekran geçişleri
+              </Text>
+            </View>
+            <View style={styles.segRow}>
+              {UI_ANIMATION_OPTIONS.map((opt) => (
+                <PrismPressable
+                  key={opt.key}
+                  style={[styles.segBtn, uiAnimationMode === opt.key && styles.segBtnActive]}
+                  onPress={() => setUiAnimationMode(opt.key)}
+                >
+                  <Text style={[styles.segText, uiAnimationMode === opt.key && styles.segTextActive]}>
+                    {opt.label}
+                  </Text>
+                </PrismPressable>
               ))}
             </View>
           </View>
@@ -311,7 +341,7 @@ export default function SettingsScreen() {
                   {cat.kind === 'live' ? 'Canlı TV' : cat.kind === 'movie' ? 'Film' : 'Dizi'} · {cat.itemCount || 0} içerik
                 </Text>
               </View>
-              <Pressable
+              <PrismPressable
                 style={styles.lockBtn}
                 onPress={() => handleToggleLock(cat)}
                 accessibilityRole="button"
@@ -322,7 +352,7 @@ export default function SettingsScreen() {
                   size={15}
                   color={cat.isLocked ? '#FFD60A' : 'rgba(255,255,255,0.45)'}
                 />
-              </Pressable>
+              </PrismPressable>
               <Switch
                 value={!cat.isHidden}
                 onValueChange={() => handleToggleHidden(cat)}
@@ -334,7 +364,7 @@ export default function SettingsScreen() {
 
         <Text style={styles.groupLabel}>USER-AGENT & OPENSUBTITLES</Text>
         <View style={styles.card}>
-          <Pressable
+          <PrismPressable
             style={styles.row}
             onPress={() => {
               const next = USER_AGENTS[(USER_AGENTS.indexOf(userAgent) + 1) % USER_AGENTS.length];
@@ -346,7 +376,7 @@ export default function SettingsScreen() {
               <Text style={styles.rowSub}>{userAgent}</Text>
             </View>
             <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.45)" />
-          </Pressable>
+          </PrismPressable>
           <View style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 6 }]}>
             <Text style={styles.rowTitle}>OpenSubtitles API Anahtarı</Text>
             <TextInput
@@ -362,20 +392,20 @@ export default function SettingsScreen() {
 
         <Text style={styles.groupLabel}>SIDELOADLY YEDEKLEME (iCLOUD DRIVE)</Text>
         <View style={styles.card}>
-          <Pressable style={styles.row} onPress={handleExport}>
+          <PrismPressable style={styles.row} onPress={handleExport}>
             <Ionicons name="cloud-upload-outline" size={18} color="#FFFFFF" />
             <Text style={[styles.rowTitle, { flex: 1, marginLeft: 10 }]}>
               iCloud Drive / Dosyalara Yedekle
             </Text>
             <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.45)" />
-          </Pressable>
-          <Pressable style={styles.row} onPress={handleImport}>
+          </PrismPressable>
+          <PrismPressable style={styles.row} onPress={handleImport}>
             <Ionicons name="cloud-download-outline" size={18} color="#FFFFFF" />
             <Text style={[styles.rowTitle, { flex: 1, marginLeft: 10 }]}>
               Yedekten Geri Yükle
             </Text>
             <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.45)" />
-          </Pressable>
+          </PrismPressable>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

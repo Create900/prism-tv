@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Haptics from 'expo-haptics';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismPressable } from '@/components/PrismPressable';
 import { PrismSpectrumBar } from '@/components/PrismSpectrumBar';
 import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
@@ -66,7 +66,7 @@ const ChannelRow = React.memo(function ChannelRow({
 
   if (viewMode === 'grid') {
     return (
-      <Pressable style={styles.gridCard} onPress={() => onPress(item)}>
+      <PrismPressable style={styles.gridCard} onPress={() => onPress(item)}>
         <View style={styles.gridTop}>
           <View style={styles.gridLogoBox}>
             {item.logoUrl ? (
@@ -80,7 +80,7 @@ const ChannelRow = React.memo(function ChannelRow({
               <Text style={styles.logoAbbr}>{abbr}</Text>
             )}
           </View>
-          <Pressable
+          <PrismPressable
             style={styles.gridFavBtn}
             onPress={() => onToggleFavorite(item.id)}
             accessibilityRole="button"
@@ -91,7 +91,7 @@ const ChannelRow = React.memo(function ChannelRow({
               size={16}
               color={isFav ? PRISM_COLORS.goldStar : PRISM_COLORS.iconInactive}
             />
-          </Pressable>
+          </PrismPressable>
         </View>
 
         <View style={styles.badgeStrip}>
@@ -118,12 +118,12 @@ const ChannelRow = React.memo(function ChannelRow({
         {epg && epg.progress > 0 ? (
           <PrismSpectrumBar progress={epg.progress} height={2.5} style={{ marginTop: 4 }} />
         ) : null}
-      </Pressable>
+      </PrismPressable>
     );
   }
 
   return (
-    <Pressable style={styles.row} onPress={() => onPress(item)}>
+    <PrismPressable style={styles.row} onPress={() => onPress(item)}>
       <View style={styles.logoBox}>
         {item.logoUrl ? (
           <Image
@@ -164,7 +164,7 @@ const ChannelRow = React.memo(function ChannelRow({
         ) : null}
       </View>
 
-      <Pressable
+      <PrismPressable
         style={styles.favBtn}
         onPress={() => onToggleFavorite(item.id)}
         accessibilityRole="button"
@@ -175,8 +175,8 @@ const ChannelRow = React.memo(function ChannelRow({
           size={18}
           color={isFav ? PRISM_COLORS.goldStar : PRISM_COLORS.iconInactive}
         />
-      </Pressable>
-    </Pressable>
+      </PrismPressable>
+    </PrismPressable>
   );
 });
 
@@ -391,7 +391,7 @@ export default function LiveTabScreen() {
           <Text style={styles.sub}>{activeProfile?.name || 'IPTV'}</Text>
         </View>
         <View style={styles.headerActions}>
-          <Pressable
+          <PrismPressable
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
               setViewMode((m) => (m === 'list' ? 'grid' : 'list'));
@@ -406,17 +406,17 @@ export default function LiveTabScreen() {
                 color="#FFFFFF"
               />
             </LiquidGlassSurface>
-          </Pressable>
-          <Pressable onPress={() => router.push('/multiview')} accessibilityLabel="2x2 Çoklu İzleme">
+          </PrismPressable>
+          <PrismPressable onPress={() => router.push('/multiview')} accessibilityLabel="2x2 Çoklu İzleme">
             <LiquidGlassSurface style={styles.iconPill} interactive>
               <Ionicons name="grid-outline" size={18} color="#FFFFFF" />
             </LiquidGlassSurface>
-          </Pressable>
-          <Pressable onPress={() => router.push('/settings')} accessibilityLabel="Ayarlar">
+          </PrismPressable>
+          <PrismPressable onPress={() => router.push('/settings')} accessibilityLabel="Ayarlar">
             <LiquidGlassSurface style={styles.iconPill} interactive>
               <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
             </LiquidGlassSurface>
-          </Pressable>
+          </PrismPressable>
         </View>
       </View>
 
@@ -426,7 +426,7 @@ export default function LiveTabScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRail}
         >
-          <Pressable
+          <PrismPressable
             style={[styles.pill, selectedCat === 'favs' && styles.pillActive]}
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
@@ -441,8 +441,8 @@ export default function LiveTabScreen() {
             <Text style={[styles.pillText, selectedCat === 'favs' && styles.pillTextActive]}>
               Favoriler
             </Text>
-          </Pressable>
-          <Pressable
+          </PrismPressable>
+          <PrismPressable
             style={[styles.pill, selectedCat === 'all' && styles.pillActive]}
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
@@ -452,12 +452,12 @@ export default function LiveTabScreen() {
             <Text style={[styles.pillText, selectedCat === 'all' && styles.pillTextActive]}>
               Tümü
             </Text>
-          </Pressable>
+          </PrismPressable>
           {cats.map((c) => {
             const active = selectedCat === c.id;
             const locked = c.isLocked && !unlockedCategoryIds[c.id];
             return (
-              <Pressable
+              <PrismPressable
                 key={c.id}
                 style={[styles.pill, active && styles.pillActive]}
                 onPress={() => {
@@ -469,7 +469,7 @@ export default function LiveTabScreen() {
                   <Ionicons name="lock-closed" size={11} color={active ? '#000' : PRISM_COLORS.goldStar} />
                 ) : null}
                 <Text style={[styles.pillText, active && styles.pillTextActive]}>{c.name}</Text>
-              </Pressable>
+              </PrismPressable>
             );
           })}
         </ScrollView>
@@ -479,9 +479,9 @@ export default function LiveTabScreen() {
         <View style={styles.centerBox}>
           <Ionicons name="scan-outline" size={40} color="#FFFFFF" />
           <Text style={styles.emptyTitle}>{selectedCatObj.name} Kilitli</Text>
-          <Pressable style={styles.unlockBtn} onPress={() => handleUnlock(selectedCatObj.id)}>
+          <PrismPressable style={styles.unlockBtn} onPress={() => handleUnlock(selectedCatObj.id)}>
             <Text style={styles.unlockBtnText}>Face ID ile Aç</Text>
-          </Pressable>
+          </PrismPressable>
         </View>
       ) : loading ? (
         <View style={styles.centerBox}>
@@ -505,7 +505,7 @@ export default function LiveTabScreen() {
           contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: dockPaddingBottom }}
           ListHeaderComponent={
             spotlightChannel ? (
-              <Pressable
+              <PrismPressable
                 style={styles.spotlightCard}
                 onPress={() => handlePressChannel(spotlightChannel)}
               >
@@ -552,7 +552,7 @@ export default function LiveTabScreen() {
                 <View style={styles.spotlightPlayOrb}>
                   <Ionicons name="play" size={16} color="#000000" />
                 </View>
-              </Pressable>
+              </PrismPressable>
             ) : null
           }
           onEndReached={() => {

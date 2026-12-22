@@ -8,6 +8,7 @@ import {
   SeriesEpisode,
   SmoothMotionMode,
   StreamItem,
+  UiAnimationMode,
 } from '@/types/iptv';
 import {
   getPref,
@@ -49,8 +50,9 @@ interface PrismStore {
   userAgent: string;
   openSubtitlesApiKey: string;
 
-  // Accessibility / Liquid Glass
+  // Accessibility / Liquid Glass & UI Animations
   reduceTransparency: boolean;
+  uiAnimationMode: UiAnimationMode;
 
   // Actions
   hydrate: () => Promise<void>;
@@ -67,6 +69,7 @@ interface PrismStore {
   setSubtitleDelayMs: (ms: number) => void;
   toggleYadif2x: () => void;
   setSmoothMotionMode: (mode: SmoothMotionMode) => void;
+  setUiAnimationMode: (mode: UiAnimationMode) => void;
   setLiveFormat: (fmt: LiveStreamFormat) => void;
   setUserAgent: (ua: string) => void;
   setOpenSubtitlesApiKey: (key: string) => void;
@@ -112,11 +115,12 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   userAgent: 'VLC/3.0.20 LibVLC',
   openSubtitlesApiKey: '',
   reduceTransparency: false,
+  uiAnimationMode: 'subtle',
 
   hydrate: async () => {
     try {
       await recoverInterruptedDownloads();
-      const [profiles, favs, dls, savedActiveId, yadif, motion, fmt, ua, osKey, reduceTrans] =
+      const [profiles, favs, dls, savedActiveId, yadif, motion, uiAnim, fmt, ua, osKey, reduceTrans] =
         await Promise.all([
           listProfiles(),
           listFavoriteIds(),
@@ -124,6 +128,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
           getPref('activeProfileId', ''),
           getPref('yadif2xEnabled', '0'),
           getPref('smoothMotionMode', 'smooth60'),
+          getPref('uiAnimationMode', 'subtle'),
           getPref('liveFormat', 'ts'),
           getPref('userAgent', 'VLC/3.0.20 LibVLC'),
           getPref('openSubtitlesApiKey', ''),
@@ -142,6 +147,9 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
           ? savedActiveId
           : profiles[0]?.id ?? null;
 
+      const resolvedUiAnim: UiAnimationMode =
+        uiAnim === 'off' || uiAnim === 'subtle' || uiAnim === 'dynamic' ? uiAnim : 'subtle';
+
       set({
         profiles,
         activeProfileId: resolvedActive,
@@ -149,6 +157,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
         downloads: dls,
         yadif2xEnabled: yadif === '1',
         smoothMotionMode: (motion as SmoothMotionMode) || 'smooth60',
+        uiAnimationMode: resolvedUiAnim,
         liveFormat: (fmt as LiveStreamFormat) || 'ts',
         userAgent: ua || 'VLC/3.0.20 LibVLC',
         openSubtitlesApiKey: osKey || '',
@@ -216,6 +225,11 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   setSmoothMotionMode: (mode) => {
     set({ smoothMotionMode: mode });
     setPref('smoothMotionMode', mode).catch(() => {});
+  },
+
+  setUiAnimationMode: (mode) => {
+    set({ uiAnimationMode: mode });
+    setPref('uiAnimationMode', mode).catch(() => {});
   },
 
   setLiveFormat: (fmt) => {

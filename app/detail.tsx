@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { usePrismStore } from '@/store/usePrismStore';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismPressable } from '@/components/PrismPressable';
 import { PrismSpectrumBar } from '@/components/PrismSpectrumBar';
 import { PRISM_CARD_STYLE, PRISM_COLORS, PRISM_CRYSTAL_FACET_BORDER } from '@/theme/prismTheme';
 import { getStreamById, getWatchProgressForSeries, getWatchProgressForStream } from '@/db/database';
@@ -115,9 +115,9 @@ export default function DetailScreen() {
     return (
       <View style={[styles.root, styles.center]}>
         <Text style={{ color: '#fff', fontSize: 15 }}>İçerik bulunamadı.</Text>
-        <Pressable style={styles.playBtn} onPress={() => router.back()}>
+        <PrismPressable style={styles.playBtn} onPress={() => router.back()}>
           <Text style={styles.playBtnText}>Geri Dön</Text>
-        </Pressable>
+        </PrismPressable>
       </View>
     );
   }
@@ -205,14 +205,14 @@ export default function DetailScreen() {
             locations={[0, 0.34, 0.72, 1]}
             style={StyleSheet.absoluteFill}
           />
-          <Pressable
+          <PrismPressable
             style={[styles.closeWrap, { top: Math.max(insets.top + 8, 18), right: Math.max(insets.right + 16, 16) }]}
             onPress={() => router.back()}
           >
             <LiquidGlassSurface style={styles.closeBtn} interactive>
               <Ionicons name="close" size={18} color="#FFFFFF" />
             </LiquidGlassSurface>
-          </Pressable>
+          </PrismPressable>
         </View>
 
         <View style={styles.body}>
@@ -248,7 +248,7 @@ export default function DetailScreen() {
 
           {item.kind === 'movie' ? (
             <View style={styles.actions}>
-              <Pressable
+              <PrismPressable
                 style={[styles.playBtn, { flex: 1 }]}
                 onPress={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -264,8 +264,8 @@ export default function DetailScreen() {
                     ? `Devam Et (${fmtTime(progress.positionSec)})`
                     : 'Şimdi İzle'}
                 </Text>
-              </Pressable>
-              <Pressable
+              </PrismPressable>
+              <PrismPressable
                 onPress={() => {
                   Haptics.selectionAsync().catch(() => {});
                   toggleFavorite(item.id);
@@ -276,8 +276,8 @@ export default function DetailScreen() {
                 <LiquidGlassSurface style={styles.iconBtn} interactive>
                   <Ionicons name={isFav ? 'star' : 'star-outline'} size={20} color={isFav ? PRISM_COLORS.goldStar : '#FFFFFF'} />
                 </LiquidGlassSurface>
-              </Pressable>
-              <Pressable
+              </PrismPressable>
+              <PrismPressable
                 onPress={() => {
                   Haptics.selectionAsync().catch(() => {});
                   startDownload(item.name, item.streamUrl, item.id);
@@ -288,7 +288,7 @@ export default function DetailScreen() {
                 <LiquidGlassSurface style={styles.iconBtn} interactive>
                   <Ionicons name="arrow-down-circle-outline" size={22} color="#FFFFFF" />
                 </LiquidGlassSurface>
-              </Pressable>
+              </PrismPressable>
             </View>
           ) : (
             <View style={{ marginTop: 6 }}>
@@ -298,7 +298,7 @@ export default function DetailScreen() {
                 <>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 14 }}>
                     {seasons.map((s) => (
-                      <Pressable
+                      <PrismPressable
                         key={s}
                         style={[styles.seasonPill, selectedSeason === s && styles.seasonPillActive]}
                         onPress={() => {
@@ -309,7 +309,7 @@ export default function DetailScreen() {
                         <Text style={[styles.seasonText, selectedSeason === s && styles.seasonTextActive]}>
                           {s}. Sezon
                         </Text>
-                      </Pressable>
+                      </PrismPressable>
                     ))}
                   </ScrollView>
                   <View style={styles.epCard}>
@@ -324,7 +324,7 @@ export default function DetailScreen() {
                       return (
                         <View key={ep.id} style={styles.epRowWrap}>
                           <View style={styles.epRow}>
-                            <Pressable style={styles.epMain} onPress={() => playEpisode(ep)}>
+                            <PrismPressable style={styles.epMain} onPress={() => playEpisode(ep)}>
                               <View style={styles.epNumBox}>
                                 <Text style={styles.epNum}>{ep.episodeNum}</Text>
                               </View>
@@ -340,15 +340,15 @@ export default function DetailScreen() {
                                     .join(' · ')}
                                 </Text>
                               </View>
-                            </Pressable>
-                            <Pressable
+                            </PrismPressable>
+                            <PrismPressable
                               style={styles.epDlBtn}
                               onPress={() => startDownload(`${item.name} S${ep.seasonNum}B${ep.episodeNum}`, ep.streamUrl, `${item.id}_${ep.id}`)}
                               accessibilityRole="button"
                               accessibilityLabel={`${ep.title} bölümünü indir`}
                             >
                               <Ionicons name="arrow-down-circle-outline" size={20} color="#FFFFFF" />
-                            </Pressable>
+                            </PrismPressable>
                           </View>
                           {epPct > 0 ? (
                             <PrismSpectrumBar progress={epPct} height={2.5} style={{ marginTop: 8 }} />

@@ -821,6 +821,7 @@ export async function restoreBackupCollections(data: {
       ['userAgent', data.preferences.userAgent || 'VLC/3.0.20 LibVLC'],
       ['yadif2xEnabled', data.preferences.yadif2xEnabled ? '1' : '0'],
       ['smoothMotionMode', data.preferences.smoothMotionMode || 'smooth60'],
+      ['uiAnimationMode', data.preferences.uiAnimationMode || 'subtle'],
       ['liveFormat', data.preferences.liveFormat || 'ts'],
       ['openSubtitlesApiKey', data.preferences.openSubtitlesApiKey || ''],
     ];

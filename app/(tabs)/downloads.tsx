@@ -1,10 +1,11 @@
-import React, { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+﻿import React, { useCallback, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismPressable } from '@/components/PrismPressable';
 import { PrismSpectrumBar } from '@/components/PrismSpectrumBar';
 import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
@@ -104,7 +105,7 @@ export default function DownloadsTabScreen() {
       >
         <View style={styles.header}>
           <Text style={styles.title}>Çevrimdışı Arşiv</Text>
-          <Pressable
+          <PrismPressable
             onPress={() => router.push('/settings')}
             accessibilityRole="button"
             accessibilityLabel="Ayarlar"
@@ -112,7 +113,7 @@ export default function DownloadsTabScreen() {
             <LiquidGlassSurface style={styles.iconPill} interactive>
               <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
             </LiquidGlassSurface>
-          </Pressable>
+          </PrismPressable>
         </View>
 
         <View style={styles.storageCard}>
@@ -136,7 +137,7 @@ export default function DownloadsTabScreen() {
           ) : (
             downloads.map((item) => (
               <View key={item.id} style={styles.row}>
-                <Pressable
+                <PrismPressable
                   style={styles.rowMain}
                   onPress={() => handlePlay(item)}
                   accessibilityRole="button"
@@ -162,21 +163,21 @@ export default function DownloadsTabScreen() {
                       {renderStatusText(item)}
                     </Text>
                   </View>
-                </Pressable>
+                </PrismPressable>
 
                 {item.status === 'downloading' ? (
-                  <Pressable
+                  <PrismPressable
                     style={styles.actionBtn}
                     onPress={() => pauseOfflineDownload(item, updateDownloadProgress)}
                     accessibilityRole="button"
                     accessibilityLabel={`${item.title} indirmesini duraklat`}
                   >
                     <Ionicons name="pause-circle-outline" size={22} color="#FFD60A" />
-                  </Pressable>
+                  </PrismPressable>
                 ) : null}
 
                 {item.status === 'paused' ? (
-                  <Pressable
+                  <PrismPressable
                     style={styles.actionBtn}
                     onPress={() =>
                       resumeOfflineDownload(item, updateDownloadProgress).catch(() => {})
@@ -185,11 +186,11 @@ export default function DownloadsTabScreen() {
                     accessibilityLabel={`${item.title} indirmesine devam et`}
                   >
                     <Ionicons name="play-circle-outline" size={22} color="#30D158" />
-                  </Pressable>
+                  </PrismPressable>
                 ) : null}
 
                 {item.status === 'error' ? (
-                  <Pressable
+                  <PrismPressable
                     style={styles.actionBtn}
                     onPress={() =>
                       startOfflineDownload(
@@ -201,10 +202,10 @@ export default function DownloadsTabScreen() {
                     accessibilityLabel={`${item.title} indirmesini yeniden dene`}
                   >
                     <Ionicons name="refresh-circle-outline" size={22} color="#0A84FF" />
-                  </Pressable>
+                  </PrismPressable>
                 ) : null}
 
-                <Pressable
+                <PrismPressable
                   style={styles.delBtn}
                   onPress={async () => {
                     await removeOfflineDownload(item);
@@ -214,7 +215,7 @@ export default function DownloadsTabScreen() {
                   accessibilityLabel={`${item.title} indirmesini sil`}
                 >
                   <Ionicons name="trash-outline" size={18} color="#FF453A" />
-                </Pressable>
+                </PrismPressable>
               </View>
             ))
           )}

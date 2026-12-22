@@ -2,6 +2,7 @@ export type ProviderType = 'xtream' | 'm3u' | 'stalker';
 export type ContentKind = 'live' | 'movie' | 'series';
 export type PlaybackEngine = 'AVPlayer' | 'VLCKit';
 export type SmoothMotionMode = 'off' | 'cinema120' | 'smooth60';
+export type UiAnimationMode = 'off' | 'subtle' | 'dynamic';
 export type LiveStreamFormat = 'ts' | 'm3u8';
 
 export interface XtreamAccountInfo {
@@ -142,6 +143,7 @@ export interface PrismBackupPayload {
     userAgent: string;
     yadif2xEnabled: boolean;
     smoothMotionMode: SmoothMotionMode;
+    uiAnimationMode?: UiAnimationMode;
     liveFormat?: LiveStreamFormat;
     openSubtitlesApiKey: string;
   };

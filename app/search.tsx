@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -14,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismPressable } from '@/components/PrismPressable';
 import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
 import { searchStreamsFTS } from '@/db/database';
@@ -62,11 +62,11 @@ export default function SearchScreen() {
       <SpatialBackdrop />
       <View style={styles.header}>
         <Text style={styles.title}>Arama</Text>
-        <Pressable onPress={() => router.back()} accessibilityLabel="Aramayı kapat">
+        <PrismPressable onPress={() => router.back()} accessibilityLabel="Aramayı kapat">
           <LiquidGlassSurface style={styles.closeBtn} interactive>
             <Ionicons name="close" size={20} color="#FFFFFF" />
           </LiquidGlassSurface>
-        </Pressable>
+        </PrismPressable>
       </View>
 
       <View style={styles.inputBox}>
@@ -83,9 +83,9 @@ export default function SearchScreen() {
         {loading ? (
           <ActivityIndicator size="small" color="#FFFFFF" />
         ) : query.length > 0 ? (
-          <Pressable onPress={() => setQuery('')} accessibilityLabel="Temizle">
+          <PrismPressable onPress={() => setQuery('')} accessibilityLabel="Temizle">
             <Ionicons name="close-circle" size={18} color={PRISM_COLORS.textSecondary} />
-          </Pressable>
+          </PrismPressable>
         ) : null}
       </View>
 
@@ -98,7 +98,7 @@ export default function SearchScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 + insets.bottom }}
           renderItem={({ item }) => (
-            <Pressable
+            <PrismPressable
               style={styles.row}
               onPress={() => {
                 if (item.kind === 'live') {
@@ -124,7 +124,7 @@ export default function SearchScreen() {
                 </Text>
               </View>
               <Ionicons name="play" size={14} color="rgba(255,255,255,0.6)" />
-            </Pressable>
+            </PrismPressable>
           )}
         />
       )}

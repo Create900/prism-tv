@@ -98,6 +98,7 @@ export async function importPrismBackup(): Promise<PrismBackupPayload | null> {
         userAgent: parsed.preferences.userAgent || 'VLC/3.0.20 LibVLC',
         yadif2xEnabled: Boolean(parsed.preferences.yadif2xEnabled),
         smoothMotionMode: parsed.preferences.smoothMotionMode || 'smooth60',
+        uiAnimationMode: parsed.preferences.uiAnimationMode || 'subtle',
         liveFormat: parsed.preferences.liveFormat || 'ts',
         openSubtitlesApiKey: parsed.preferences.openSubtitlesApiKey || '',
       },

@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismPressable } from '@/components/PrismPressable';
 import { PrismSpectrumBar } from '@/components/PrismSpectrumBar';
 import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
@@ -148,16 +148,16 @@ export default function SeriesTabScreen() {
       <SpatialBackdrop />
       <View style={styles.header}>
         <Text style={styles.title}>Diziler</Text>
-        <Pressable onPress={() => router.push('/settings')} accessibilityLabel="Ayarlar">
+        <PrismPressable onPress={() => router.push('/settings')} accessibilityLabel="Ayarlar">
           <LiquidGlassSurface style={styles.iconPill} interactive>
             <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
           </LiquidGlassSurface>
-        </Pressable>
+        </PrismPressable>
       </View>
 
       <View style={{ height: 46 }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRail}>
-          <Pressable
+          <PrismPressable
             style={[styles.pill, { flexDirection: 'row', alignItems: 'center', gap: 5 }, selectedCat === 'favs' && styles.pillActive]}
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
@@ -170,8 +170,8 @@ export default function SeriesTabScreen() {
               color={selectedCat === 'favs' ? '#000000' : PRISM_COLORS.goldStar}
             />
             <Text style={[styles.pillText, selectedCat === 'favs' && styles.pillTextActive]}>Favoriler</Text>
-          </Pressable>
-          <Pressable
+          </PrismPressable>
+          <PrismPressable
             style={[styles.pill, selectedCat === 'all' && styles.pillActive]}
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
@@ -179,9 +179,9 @@ export default function SeriesTabScreen() {
             }}
           >
             <Text style={[styles.pillText, selectedCat === 'all' && styles.pillTextActive]}>Tümü</Text>
-          </Pressable>
+          </PrismPressable>
           {cats.map((c) => (
-            <Pressable
+            <PrismPressable
               key={c.id}
               style={[styles.pill, selectedCat === c.id && styles.pillActive]}
               onPress={() => {
@@ -199,7 +199,7 @@ export default function SeriesTabScreen() {
                 ) : null}
                 <Text style={[styles.pillText, selectedCat === c.id && styles.pillTextActive]}>{c.name}</Text>
               </View>
-            </Pressable>
+            </PrismPressable>
           ))}
         </ScrollView>
       </View>
@@ -210,12 +210,12 @@ export default function SeriesTabScreen() {
           <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700', marginTop: 12 }}>
             Bu kategori Face ID ile kilitli
           </Text>
-          <Pressable
+          <PrismPressable
             onPress={() => handleUnlock(selectedCatObj.id)}
             style={styles.unlockBtn}
           >
             <Text style={{ color: '#000000', fontWeight: '700', fontSize: 14 }}>Kilidi Aç</Text>
-          </Pressable>
+          </PrismPressable>
         </View>
       ) : loading ? (
         <View style={styles.centerBox}>
@@ -240,7 +240,7 @@ export default function SeriesTabScreen() {
                   {resumeList.map((r) => {
                     const pct = r.durationSec > 0 ? Math.min(1, r.positionSec / r.durationSec) : 0;
                     return (
-                      <Pressable
+                      <PrismPressable
                         key={r.id}
                         style={styles.resumeCard}
                         onPress={() => router.push({ pathname: '/detail', params: { id: r.id } })}
@@ -253,13 +253,13 @@ export default function SeriesTabScreen() {
                           <Text style={styles.resumeTitle} numberOfLines={1}>{r.name}</Text>
                           <PrismSpectrumBar progress={pct} height={3} />
                         </LinearGradient>
-                      </Pressable>
+                      </PrismPressable>
                     );
                   })}
                 </ScrollView>
               </View>
             ) : featuredSeries ? (
-              <Pressable
+              <PrismPressable
                 style={styles.spotlightHero}
                 onPress={() => router.push({ pathname: '/detail', params: { id: featuredSeries.id } })}
               >
@@ -288,11 +288,11 @@ export default function SeriesTabScreen() {
                     {featuredSeries.name}
                   </Text>
                 </LinearGradient>
-              </Pressable>
+              </PrismPressable>
             ) : null
           }
           renderItem={({ item }) => (
-            <Pressable
+            <PrismPressable
               style={styles.tile}
               onPress={() => router.push({ pathname: '/detail', params: { id: item.id } })}
             >
@@ -312,7 +312,7 @@ export default function SeriesTabScreen() {
                 ) : null}
               </View>
               <Text style={styles.tileTitle} numberOfLines={1}>{item.name}</Text>
-            </Pressable>
+            </PrismPressable>
           )}
           onEndReached={() => {
             if (hasMore && !loadingMore && !isFetchingRef.current) loadPage(false);

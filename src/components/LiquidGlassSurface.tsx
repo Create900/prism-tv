@@ -40,6 +40,8 @@ export function LiquidGlassSurface({
   tintColor,
 }: LiquidGlassSurfaceProps) {
   const reduceTransparency = usePrismStore((s) => s.reduceTransparency);
+  const uiAnimationMode = usePrismStore((s) => s.uiAnimationMode);
+  const resolvedInteractive = interactive && uiAnimationMode === 'dynamic';
 
   if (reduceTransparency) {
     return (
@@ -58,10 +60,10 @@ export function LiquidGlassSurface({
   if (checkGlassAvailable()) {
     return (
       <GlassView
-        key={interactive ? 'i' : 's'}
+        key={resolvedInteractive ? 'i' : 's'}
         style={[styles.clip, styles.crystalRim, style]}
         glassEffectStyle={variant}
-        isInteractive={interactive}
+        isInteractive={resolvedInteractive}
         tintColor={tintColor}
       >
         {children}

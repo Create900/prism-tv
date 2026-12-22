@@ -9,6 +9,8 @@ import { usePrismStore } from '@/store/usePrismStore';
 export default function RootLayout() {
   const isHydrated = usePrismStore((s) => s.isHydrated);
   const hydrate = usePrismStore((s) => s.hydrate);
+  const uiAnimationMode = usePrismStore((s) => s.uiAnimationMode);
+  const noAnim = uiAnimationMode === 'off';
 
   useEffect(() => {
     hydrate();
@@ -34,30 +36,45 @@ export default function RootLayout() {
             screenOptions={{
               headerShown: false,
               contentStyle: { backgroundColor: '#000000' },
-              animation: 'fade',
+              animation: noAnim ? 'none' : 'default',
             }}
           >
             <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+            <Stack.Screen name="onboarding" options={{ animation: noAnim ? 'none' : 'fade' }} />
             <Stack.Screen
               name="player"
-              options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
+              options={{
+                presentation: 'fullScreenModal',
+                animation: noAnim ? 'none' : 'slide_from_bottom',
+              }}
             />
             <Stack.Screen
               name="multiview"
-              options={{ presentation: 'fullScreenModal', animation: 'fade' }}
+              options={{
+                presentation: 'fullScreenModal',
+                animation: noAnim ? 'none' : 'fade',
+              }}
             />
             <Stack.Screen
               name="detail"
-              options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+              options={{
+                presentation: 'modal',
+                animation: noAnim ? 'none' : 'slide_from_bottom',
+              }}
             />
             <Stack.Screen
               name="search"
-              options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+              options={{
+                presentation: 'modal',
+                animation: noAnim ? 'none' : 'slide_from_bottom',
+              }}
             />
             <Stack.Screen
               name="settings"
-              options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+              options={{
+                presentation: 'modal',
+                animation: noAnim ? 'none' : 'slide_from_bottom',
+              }}
             />
           </Stack>
         )}

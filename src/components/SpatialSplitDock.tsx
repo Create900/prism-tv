@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { LiquidGlassContainer, LiquidGlassSurface } from './LiquidGlassSurface';
+import { PrismPressable } from './PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS, PRISM_SPECTRUM_GRADIENT } from '@/theme/prismTheme';
 
@@ -34,7 +35,7 @@ export function SpatialSplitDock() {
       {nowPlaying ? (
         <LiquidGlassSurface style={styles.miniAccessory} interactive>
           <View style={styles.miniRow}>
-            <Pressable
+            <PrismPressable
               style={styles.miniMain}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -61,8 +62,8 @@ export function SpatialSplitDock() {
                   {activeEngine} · {nowPlaying.epgNow || nowPlaying.genre || 'Oynatılıyor'}
                 </Text>
               </View>
-            </Pressable>
-            <Pressable
+            </PrismPressable>
+            <PrismPressable
               style={styles.miniIconBtn}
               onPress={() => {
                 Haptics.selectionAsync().catch(() => {});
@@ -71,8 +72,8 @@ export function SpatialSplitDock() {
               accessibilityLabel={isPlaying ? 'Duraklat' : 'Oynat'}
             >
               <Ionicons name={isPlaying ? 'pause' : 'play'} size={18} color="#FFFFFF" />
-            </Pressable>
-            <Pressable
+            </PrismPressable>
+            <PrismPressable
               style={styles.miniIconBtn}
               onPress={() => {
                 Haptics.selectionAsync().catch(() => {});
@@ -81,7 +82,7 @@ export function SpatialSplitDock() {
               accessibilityLabel="Mini oynatıcıyı kapat"
             >
               <Ionicons name="close" size={18} color="rgba(255,255,255,0.82)" />
-            </Pressable>
+            </PrismPressable>
           </View>
           <LinearGradient
             colors={[...PRISM_SPECTRUM_GRADIENT]}
@@ -101,7 +102,7 @@ export function SpatialSplitDock() {
               const active =
                 t.href === '/' ? pathname === '/' || pathname === '/index' : pathname === t.href;
               return (
-                <Pressable
+                <PrismPressable
                   key={t.href}
                   style={[styles.tabBtn, active && styles.tabBtnActive]}
                   onPress={() => {
@@ -124,13 +125,13 @@ export function SpatialSplitDock() {
                       style={styles.activeSpectrumBeam}
                     />
                   ) : null}
-                </Pressable>
+                </PrismPressable>
               );
             })}
           </View>
         </LiquidGlassSurface>
 
-        <Pressable
+        <PrismPressable
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
             router.push('/search');
@@ -142,7 +143,7 @@ export function SpatialSplitDock() {
               <Ionicons name="search" size={22} color="#FFFFFF" />
             </View>
           </LiquidGlassSurface>
-        </Pressable>
+        </PrismPressable>
       </LiquidGlassContainer>
     </View>
   );
