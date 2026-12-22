@@ -5,6 +5,7 @@ import {
   ContentKind,
   DownloadItem,
   LiveStreamFormat,
+  PrismBackupPayload,
   Profile,
   ProviderType,
   StreamItem,
@@ -385,6 +386,22 @@ export async function saveCatalogBatch(
   for (const oc of oldCats) {
     flagMap.set(oc.id, { isHidden: oc.is_hidden === 1, isLocked: oc.is_locked === 1 });
   }
+  try {
+    const pendingHiddenRaw = await getPref('pendingBackupHiddenCatIds', '[]');
+    const pendingLockedRaw = await getPref('pendingBackupLockedCatIds', '[]');
+    const pendingHidden = JSON.parse(pendingHiddenRaw) as string[];
+    const pendingLocked = JSON.parse(pendingLockedRaw) as string[];
+    for (const id of pendingHidden) {
+      const cur = flagMap.get(id) ?? { isHidden: false, isLocked: false };
+      flagMap.set(id, { ...cur, isHidden: true });
+    }
+    for (const id of pendingLocked) {
+      const cur = flagMap.get(id) ?? { isHidden: false, isLocked: false };
+      flagMap.set(id, { ...cur, isLocked: true });
+    }
+  } catch {
+    // ignore malformed pending backup category flags
+  }
 
   await db.withTransactionAsync(async () => {
     await db.runAsync('DELETE FROM streams_fts WHERE id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
@@ -711,11 +728,17 @@ export async function getWatchProgressForSeries(
   return out;
 }
 
-export async function listWatchProgress(): Promise<WatchProgress[]> {
+export async function listWatchProgress(limit?: number): Promise<WatchProgress[]> {
   const db = await getDatabase();
-  const rows = await db.getAllAsync<WatchProgressRow>(
-    'SELECT * FROM watch_progress ORDER BY updated_at DESC LIMIT 50'
-  );
+  const rows =
+    typeof limit === 'number' && limit > 0
+      ? await db.getAllAsync<WatchProgressRow>(
+          'SELECT * FROM watch_progress ORDER BY updated_at DESC LIMIT ?',
+          [limit]
+        )
+      : await db.getAllAsync<WatchProgressRow>(
+          'SELECT * FROM watch_progress ORDER BY updated_at DESC'
+        );
   return rows.map((r) => ({
     streamId: r.stream_id,
     positionSec: r.position_sec,
@@ -723,6 +746,91 @@ export async function listWatchProgress(): Promise<WatchProgress[]> {
     updatedAt: r.updated_at,
     completed: r.completed === 1,
   }));
+}
+
+export async function listCategoryFlagsForBackup(): Promise<{
+  hiddenCategoryIds: string[];
+  lockedCategoryIds: string[];
+}> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ id: string; is_hidden: number; is_locked: number }>(
+    'SELECT id, is_hidden, is_locked FROM categories WHERE is_hidden = 1 OR is_locked = 1'
+  );
+  const hiddenCategoryIds: string[] = [];
+  const lockedCategoryIds: string[] = [];
+  for (const r of rows) {
+    if (r.is_hidden === 1) hiddenCategoryIds.push(r.id);
+    if (r.is_locked === 1) lockedCategoryIds.push(r.id);
+  }
+  return { hiddenCategoryIds, lockedCategoryIds };
+}
+
+export async function restoreBackupCollections(data: {
+  favorites: string[];
+  watchProgress: WatchProgress[];
+  hiddenCategoryIds: string[];
+  lockedCategoryIds: string[];
+  activeProfileId?: string;
+  preferences: PrismBackupPayload['preferences'];
+}): Promise<void> {
+  const db = await getDatabase();
+  const nowIso = new Date().toISOString();
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM favorites');
+    for (const streamId of data.favorites) {
+      if (typeof streamId === 'string' && streamId.trim()) {
+        await db.runAsync(
+          'INSERT OR IGNORE INTO favorites (stream_id, created_at) VALUES (?, ?)',
+          [streamId, nowIso]
+        );
+      }
+    }
+
+    for (const wp of data.watchProgress) {
+      if (!wp || typeof wp.streamId !== 'string') continue;
+      await db.runAsync(
+        `INSERT OR REPLACE INTO watch_progress (stream_id, position_sec, duration_sec, updated_at, completed)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          wp.streamId,
+          Number(wp.positionSec || 0),
+          Number(wp.durationSec || 0),
+          wp.updatedAt || nowIso,
+          wp.completed ? 1 : 0,
+        ]
+      );
+    }
+
+    await db.runAsync('UPDATE categories SET is_hidden = 0, is_locked = 0');
+    const CHUNK = 200;
+    for (let i = 0; i < data.hiddenCategoryIds.length; i += CHUNK) {
+      const slice = data.hiddenCategoryIds.slice(i, i + CHUNK);
+      const ph = slice.map(() => '?').join(',');
+      await db.runAsync(`UPDATE categories SET is_hidden = 1 WHERE id IN (${ph})`, slice);
+    }
+    for (let i = 0; i < data.lockedCategoryIds.length; i += CHUNK) {
+      const slice = data.lockedCategoryIds.slice(i, i + CHUNK);
+      const ph = slice.map(() => '?').join(',');
+      await db.runAsync(`UPDATE categories SET is_locked = 1 WHERE id IN (${ph})`, slice);
+    }
+
+    const prefPairs: Array<[string, string]> = [
+      ['pendingBackupHiddenCatIds', JSON.stringify(data.hiddenCategoryIds)],
+      ['pendingBackupLockedCatIds', JSON.stringify(data.lockedCategoryIds)],
+      ['userAgent', data.preferences.userAgent || 'VLC/3.0.20 LibVLC'],
+      ['yadif2xEnabled', data.preferences.yadif2xEnabled ? '1' : '0'],
+      ['smoothMotionMode', data.preferences.smoothMotionMode || 'smooth60'],
+      ['liveFormat', data.preferences.liveFormat || 'ts'],
+      ['openSubtitlesApiKey', data.preferences.openSubtitlesApiKey || ''],
+    ];
+    if (data.activeProfileId) {
+      prefPairs.push(['activeProfileId', data.activeProfileId]);
+    }
+    for (const [k, v] of prefPairs) {
+      await db.runAsync('INSERT OR REPLACE INTO app_prefs (key, value) VALUES (?, ?)', [k, v]);
+    }
+  });
 }
 
 export async function getContinueWatchingStreams(opts: {
@@ -832,6 +940,13 @@ export async function upsertDownload(item: DownloadItem): Promise<void> {
       item.status,
       item.resumableData ?? null,
     ]
+  );
+}
+
+export async function recoverInterruptedDownloads(): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    "UPDATE downloads SET status = 'paused', size_label = 'Duraklatıldı' WHERE status = 'downloading'"
   );
 }
 

@@ -13,6 +13,7 @@ import {
   listDownloads,
   listFavoriteIds,
   listProfiles,
+  recoverInterruptedDownloads,
   setPref,
   toggleFavoriteDb,
   updateXtreamLiveFormat,
@@ -68,7 +69,12 @@ interface PrismStore {
   unlockCategory: (catId: string) => void;
   toggleFavorite: (streamId: string) => Promise<void>;
   upsertDownloadState: (item: DownloadItem) => void;
-  updateDownloadProgress: (id: string, progress: number, status: DownloadItem['status']) => void;
+  updateDownloadProgress: (
+    id: string,
+    progress: number,
+    status: DownloadItem['status'],
+    extra?: Partial<DownloadItem>
+  ) => void;
   removeDownloadState: (id: string) => void;
   setMultiviewIds: (ids: string[]) => void;
   setMultiviewAudioIdx: (idx: number) => void;
@@ -102,6 +108,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
 
   hydrate: async () => {
     try {
+      await recoverInterruptedDownloads();
       const [profiles, favs, dls, savedActiveId, yadif, motion, fmt, ua, osKey] =
         await Promise.all([
           listProfiles(),
@@ -237,9 +244,9 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
       };
     }),
 
-  updateDownloadProgress: (id, progress, status) =>
+  updateDownloadProgress: (id, progress, status, extra) =>
     set((s) => ({
-      downloads: s.downloads.map((d) => (d.id === id ? { ...d, progress, status } : d)),
+      downloads: s.downloads.map((d) => (d.id === id ? { ...d, progress, status, ...extra } : d)),
     })),
 
   removeDownloadState: (id) =>

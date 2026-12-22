@@ -17,6 +17,7 @@ import { Category, SmoothMotionMode } from '@/types/iptv';
 import {
   deleteProfileAndData,
   getAllCategoriesForProfile,
+  listCategoryFlagsForBackup,
   listWatchProgress,
   updateCategoryFlags,
 } from '@/db/database';
@@ -53,6 +54,7 @@ export default function SettingsScreen() {
     setUserAgent,
     setOpenSubtitlesApiKey,
     refreshProfiles,
+    hydrate,
     setActiveProfileId,
     bumpCatalogVersion,
   } = usePrismStore();
@@ -72,14 +74,19 @@ export default function SettingsScreen() {
   }, [activeProfileId]);
 
   const handleResync = async () => {
-    if (!activeProfile) return;
+    const state = usePrismStore.getState();
+    const targetProfile =
+      state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0] ?? null;
+    if (!targetProfile) return;
     setSyncing(true);
     try {
-      const res = await syncUnifiedProvider({ ...activeProfile, userAgent }, liveFormat, (lbl) =>
-        setSyncMsg(lbl)
+      const res = await syncUnifiedProvider(
+        { ...targetProfile, userAgent: state.userAgent },
+        state.liveFormat,
+        (lbl) => setSyncMsg(lbl)
       );
       await refreshProfiles();
-      setCats(await getAllCategoriesForProfile(activeProfile.id));
+      setCats(await getAllCategoriesForProfile(targetProfile.id));
       bumpCatalogVersion();
       Alert.alert(
         'Güncellendi',
@@ -123,14 +130,24 @@ export default function SettingsScreen() {
 
   const handleExport = async () => {
     try {
-      const wp = await listWatchProgress();
+      const [wp, flags] = await Promise.all([
+        listWatchProgress(),
+        listCategoryFlagsForBackup(),
+      ]);
       await exportPrismBackup({
+        activeProfileId: activeProfileId ?? undefined,
         profiles,
-        hiddenCategoryIds: cats.filter((c) => c.isHidden).map((c) => c.id),
-        lockedCategoryIds: cats.filter((c) => c.isLocked).map((c) => c.id),
+        hiddenCategoryIds: flags.hiddenCategoryIds,
+        lockedCategoryIds: flags.lockedCategoryIds,
         favorites,
         watchProgress: wp,
-        preferences: { userAgent, yadif2xEnabled, smoothMotionMode, openSubtitlesApiKey },
+        preferences: {
+          userAgent,
+          yadif2xEnabled,
+          smoothMotionMode,
+          liveFormat,
+          openSubtitlesApiKey,
+        },
       });
     } catch (e: any) {
       Alert.alert('Yedekleme Hatası', e?.message || 'Dışa aktarılamadı.');
@@ -141,11 +158,23 @@ export default function SettingsScreen() {
     try {
       const restored = await importPrismBackup();
       if (restored) {
-        setUserAgent(restored.preferences.userAgent);
-        setSmoothMotionMode(restored.preferences.smoothMotionMode);
-        setOpenSubtitlesApiKey(restored.preferences.openSubtitlesApiKey);
-        await refreshProfiles();
-        Alert.alert('Geri Yüklendi', `${restored.profiles.length} hesap yüklendi.`);
+        await hydrate();
+        bumpCatalogVersion();
+        const favCount = Array.isArray(restored.favorites) ? restored.favorites.length : 0;
+        const wpCount = Array.isArray(restored.watchProgress) ? restored.watchProgress.length : 0;
+        Alert.alert(
+          'Geri Yüklendi',
+          `${restored.profiles.length} hesap, ${favCount} favori ve ${wpCount} izleme kaydı geri yüklendi. Kanal ve içerik listesini indirmek için senkronize etmek ister misiniz?`,
+          [
+            { text: 'Daha Sonra', style: 'cancel' },
+            {
+              text: 'Senkronize Et',
+              onPress: () => {
+                handleResync().catch(() => {});
+              },
+            },
+          ]
+        );
       }
     } catch (e: any) {
       Alert.alert('Geri Yükleme Hatası', e?.message || 'Geçersiz dosya.');
@@ -156,7 +185,12 @@ export default function SettingsScreen() {
     <View style={styles.root}>
       <View style={styles.header}>
         <Text style={styles.title}>Ayarlar</Text>
-        <Pressable onPress={() => router.back()} style={styles.closeBtn}>
+        <Pressable
+          onPress={() => router.back()}
+          style={styles.closeBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Ayarları kapat"
+        >
           <Ionicons name="close" size={20} color="#FFFFFF" />
         </Pressable>
       </View>
@@ -175,7 +209,12 @@ export default function SettingsScreen() {
               {p.id === activeProfileId ? (
                 <Ionicons name="checkmark-circle" size={20} color="#30D158" />
               ) : null}
-              <Pressable onPress={() => handleDeleteProfile(p.id, p.name)} style={{ padding: 6 }}>
+              <Pressable
+                onPress={() => handleDeleteProfile(p.id, p.name)}
+                style={{ padding: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={`${p.name} hesabını sil`}
+              >
                 <Ionicons name="trash-outline" size={18} color="#FF453A" />
               </Pressable>
             </View>
@@ -254,10 +293,15 @@ export default function SettingsScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowTitle} numberOfLines={1}>{cat.name}</Text>
                 <Text style={styles.rowSub}>
-                  {cat.kind.toUpperCase()} · {cat.itemCount || 0} içerik
+                  {cat.kind === 'live' ? 'Canlı TV' : cat.kind === 'movie' ? 'Film' : 'Dizi'} · {cat.itemCount || 0} içerik
                 </Text>
               </View>
-              <Pressable style={styles.lockBtn} onPress={() => handleToggleLock(cat)}>
+              <Pressable
+                style={styles.lockBtn}
+                onPress={() => handleToggleLock(cat)}
+                accessibilityRole="button"
+                accessibilityLabel={`${cat.name} kategorisini ${cat.isLocked ? 'kilidini aç' : 'kilitle'}`}
+              >
                 <Ionicons
                   name={cat.isLocked ? 'lock-closed' : 'lock-open-outline'}
                   size={15}

@@ -133,6 +133,7 @@ export interface PrismBackupPayload {
   exportedAt: string;
   profiles: Array<Omit<Profile, 'password' | 'username' | 'macAddress'>>;
   credentials: Record<string, { username?: string; password?: string; macAddress?: string }>;
+  activeProfileId?: string;
   hiddenCategoryIds: string[];
   lockedCategoryIds: string[];
   favorites: string[];
@@ -141,6 +142,7 @@ export interface PrismBackupPayload {
     userAgent: string;
     yadif2xEnabled: boolean;
     smoothMotionMode: SmoothMotionMode;
+    liveFormat?: LiveStreamFormat;
     openSubtitlesApiKey: string;
   };
 }

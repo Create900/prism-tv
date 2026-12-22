@@ -16,7 +16,11 @@ import { usePrismStore } from '@/store/usePrismStore';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { getStreamById, getWatchProgressForSeries, getWatchProgressForStream } from '@/db/database';
 import { fetchXtreamSeriesEpisodes, fetchXtreamVodInfo } from '@/providers/xtreamAdapter';
-import { startOfflineDownload } from '@/services/downloadManager';
+import {
+  isDownloadActive,
+  isHlsDownloadUrl,
+  startOfflineDownload,
+} from '@/services/downloadManager';
 import { SeriesEpisode, StreamItem, VodDetailInfo, WatchProgress } from '@/types/iptv';
 
 function fmtTime(sec: number): string {
@@ -32,6 +36,7 @@ export default function DetailScreen() {
     profiles,
     activeProfileId,
     favorites,
+    downloads,
     toggleFavorite,
     setNowPlaying,
     upsertDownloadState,
@@ -121,11 +126,28 @@ export default function DetailScreen() {
   const duration = vodInfo?.durationLabel || item.durationLabel;
 
   const startDownload = (title: string, url: string, streamId: string) => {
+    if (isHlsDownloadUrl(url)) {
+      Alert.alert(
+        'İndirilemez Format',
+        'HLS (.m3u8) canlı/parçalı yayınlar çevrimdışı indirilemez. Yalnızca doğrudan video dosyaları (.mp4, .mkv vb.) indirilebilir.'
+      );
+      return;
+    }
+    const dlId = `dl-${streamId}`;
+    const existing = downloads.find((d) => d.id === dlId);
+    if (isDownloadActive(dlId) || existing?.status === 'downloading') {
+      Alert.alert('Zaten İndiriliyor', `${title} şu anda indiriliyor.`);
+      return;
+    }
+    if (existing?.status === 'done' && existing.localUri) {
+      Alert.alert('Zaten İndirildi', `${title} çevrimdışı arşivde mevcut.`);
+      return;
+    }
     const dl = {
-      id: `dl-${streamId}`,
+      id: dlId,
       streamId,
       title,
-      subtitle: `${item.containerExt?.toUpperCase() || 'VOD'}`,
+      subtitle: `${item.containerExt?.toUpperCase() || 'Video'}`,
       remoteUrl: url,
       localUri: '',
       backdropUrl: heroImg,
@@ -135,7 +157,10 @@ export default function DetailScreen() {
     };
     upsertDownloadState(dl);
     Alert.alert('İndirme Başladı', `${title} çevrimdışı arşive ekleniyor.`);
-    startOfflineDownload(dl, updateDownloadProgress).catch(() => {});
+    startOfflineDownload(dl, updateDownloadProgress).catch((err) => {
+      const msg = err instanceof Error ? err.message : 'İndirme başlatılamadı.';
+      Alert.alert('İndirme Hatası', msg);
+    });
   };
 
   const playEpisode = (ep: SeriesEpisode) => {
@@ -204,7 +229,7 @@ export default function DetailScreen() {
 
           <Text style={styles.title}>{item.name}</Text>
           <Text style={styles.meta}>
-            {[year, genre, duration].filter(Boolean).join(' · ') || 'VOD'}
+            {[year, genre, duration].filter(Boolean).join(' · ') || 'Film / Dizi'}
           </Text>
           {plot ? <Text style={styles.plot}>{plot}</Text> : null}
 
@@ -226,10 +251,20 @@ export default function DetailScreen() {
                     : 'Şimdi İzle'}
                 </Text>
               </Pressable>
-              <Pressable style={styles.iconBtn} onPress={() => toggleFavorite(item.id)}>
+              <Pressable
+                style={styles.iconBtn}
+                onPress={() => toggleFavorite(item.id)}
+                accessibilityRole="button"
+                accessibilityLabel={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
+              >
                 <Ionicons name={isFav ? 'star' : 'star-outline'} size={20} color={isFav ? '#FFD60A' : '#FFFFFF'} />
               </Pressable>
-              <Pressable style={styles.iconBtn} onPress={() => startDownload(item.name, item.streamUrl, item.id)}>
+              <Pressable
+                style={styles.iconBtn}
+                onPress={() => startDownload(item.name, item.streamUrl, item.id)}
+                accessibilityRole="button"
+                accessibilityLabel="Çevrimdışı indir"
+              >
                 <Ionicons name="arrow-down-circle-outline" size={22} color="#FFFFFF" />
               </Pressable>
             </View>
@@ -277,6 +312,8 @@ export default function DetailScreen() {
                         <Pressable
                           style={styles.epDlBtn}
                           onPress={() => startDownload(`${item.name} S${ep.seasonNum}B${ep.episodeNum}`, ep.streamUrl, `${item.id}_${ep.id}`)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${ep.title} bölümünü indir`}
                         >
                           <Ionicons name="arrow-down-circle-outline" size={20} color="rgba(255,255,255,0.75)" />
                         </Pressable>
@@ -306,7 +343,7 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: 18, marginTop: -22 },
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
   chip: { backgroundColor: 'rgba(255,255,255,0.12)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 6 },
-  chipText: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '700' },
+  chipText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
   title: { color: '#FFFFFF', fontSize: 26, fontWeight: '800', letterSpacing: -0.4 },
   meta: { color: 'rgba(235,235,245,0.58)', fontSize: 13, marginTop: 6, marginBottom: 12 },
   plot: { color: 'rgba(235,235,245,0.82)', fontSize: 14, lineHeight: 20, marginBottom: 20 },
