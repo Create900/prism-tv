@@ -2,6 +2,7 @@
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,7 +21,15 @@ import { PRISM_COLORS } from '@/theme/prismTheme';
 import { getStreamById, getWatchProgressForSeries, getWatchProgressForStream } from '@/db/database';
 import { fetchXtreamSeriesEpisodes, fetchXtreamVodInfo } from '@/providers/xtreamAdapter';
 import { enqueueOfflineDownloads, isHlsDownloadUrl, startOfflineDownload } from '@/services/downloadManager';
-import { DownloadItem, SeriesEpisode, StreamItem, VodDetailInfo, WatchProgress } from '@/types/iptv';
+import { fetchOrGetTmdbEnrichment } from '@/services/tmdbService';
+import {
+  DownloadItem,
+  SeriesEpisode,
+  StreamItem,
+  TmdbEnrichment,
+  VodDetailInfo,
+  WatchProgress,
+} from '@/types/iptv';
 
 export default function DetailScreen() {
   const params = useLocalSearchParams<{ id?: string; streamId?: string }>();
@@ -32,6 +41,7 @@ export default function DetailScreen() {
     activeProfileId,
     favorites,
     downloads,
+    tmdbApiKey,
     toggleFavorite,
     setNowPlaying,
     upsertDownloadState,
@@ -48,23 +58,34 @@ export default function DetailScreen() {
   const [epProgressMap, setEpProgressMap] = useState<Record<string, WatchProgress>>({});
   const [loading, setLoading] = useState(true);
   const [epLoading, setEpLoading] = useState(false);
+  const [tmdbMeta, setTmdbMeta] = useState<TmdbEnrichment | null>(null);
 
   useEffect(() => {
     if (!targetId) {
       setLoading(false);
       return;
     }
+    let cancelled = false;
     setLoading(true);
+    setTmdbMeta(null);
     Promise.all([getStreamById(targetId), getWatchProgressForStream(targetId)])
       .then(async ([stream, wp]) => {
+        if (cancelled) return;
         setItem(stream);
         setProgress(wp);
+        if (stream && (stream.kind === 'movie' || stream.kind === 'series')) {
+          fetchOrGetTmdbEnrichment(stream, tmdbApiKey)
+            .then((meta) => {
+              if (!cancelled && meta) setTmdbMeta(meta);
+            })
+            .catch(() => {});
+        }
         if (!stream || !activeProfile || activeProfile.type !== 'xtream' || !stream.remoteId) {
           return;
         }
         if (stream.kind === 'movie') {
           const info = await fetchXtreamVodInfo(activeProfile, stream.remoteId);
-          setVodInfo(info);
+          if (!cancelled) setVodInfo(info);
         } else if (stream.kind === 'series') {
           setEpLoading(true);
           try {
@@ -72,18 +93,24 @@ export default function DetailScreen() {
               fetchXtreamSeriesEpisodes(activeProfile, stream.remoteId),
               getWatchProgressForSeries(stream.id),
             ]);
+            if (cancelled) return;
             setEpisodes(eps);
             setEpProgressMap(epProg);
             if (eps.length > 0) setSelectedSeason(eps[0].seasonNum);
           } catch {
-            setEpisodes([]);
+            if (!cancelled) setEpisodes([]);
           } finally {
-            setEpLoading(false);
+            if (!cancelled) setEpLoading(false);
           }
         }
       })
-      .finally(() => setLoading(false));
-  }, [targetId, activeProfile]);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [targetId, activeProfile, tmdbApiKey]);
 
   const seasons = useMemo(() => {
     const s = new Set<number>();
@@ -258,10 +285,20 @@ export default function DetailScreen() {
     );
   }
 
-  const posterUri = item.logoUrl || vodInfo?.backdropUrl || item.backdropUrl;
+  const posterUri = item.logoUrl || tmdbMeta?.posterUrl || vodInfo?.backdropUrl || item.backdropUrl;
+  const heroBackdropUri = tmdbMeta?.backdropUrl || posterUri;
   const genreText = vodInfo?.genre || item.genre || (item.kind === 'series' ? 'Dizi' : 'Film');
-  const yearText = vodInfo?.year || item.year || '2026';
-  const ratingText = vodInfo?.rating || item.rating;
+  const yearText = vodInfo?.year || item.year || tmdbMeta?.releaseYear || '2026';
+  const ratingText = vodInfo?.rating || item.rating || tmdbMeta?.voteAverage;
+  const plotText = vodInfo?.plot || item.plot || tmdbMeta?.overview;
+
+  const handleOpenTrailer = () => {
+    if (!tmdbMeta?.trailerUrl) return;
+    Haptics.selectionAsync().catch(() => {});
+    Linking.openURL(tmdbMeta.trailerUrl).catch(() => {
+      Alert.alert('Hata', 'Fragman bağlantısı açılamadı.');
+    });
+  };
 
   return (
     <ScrollView
@@ -271,9 +308,9 @@ export default function DetailScreen() {
     >
       {/* Blurred Backdrop Header */}
       <View style={[styles.heroArea, { paddingTop: Math.max(insets.top + 8, 24) }]}>
-        {posterUri ? (
+        {heroBackdropUri ? (
           <Image
-            source={{ uri: posterUri }}
+            source={{ uri: heroBackdropUri }}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
           />
@@ -354,17 +391,65 @@ export default function DetailScreen() {
 
       {/* Main Body */}
       <View style={styles.body}>
-        <PrismPressable style={styles.primaryPill} onPress={handlePlayMain}>
-          <PrismIcon name="play.fill" size={16} color="#000000" />
-          <Text style={styles.primaryPillText}>
-            {item.kind === 'series' ? 'Bölümü Oynat' : 'Oynat'}
-          </Text>
-        </PrismPressable>
+        <View style={styles.actionRow}>
+          <PrismPressable style={[styles.primaryPill, tmdbMeta?.trailerUrl ? styles.primaryPillFlex : null]} onPress={handlePlayMain}>
+            <PrismIcon name="play.fill" size={16} color="#000000" />
+            <Text style={styles.primaryPillText}>
+              {item.kind === 'series' ? 'Bölümü Oynat' : 'Oynat'}
+            </Text>
+          </PrismPressable>
 
-        {vodInfo?.plot || item.plot ? (
-          <Text style={styles.plotText} numberOfLines={4}>
-            {vodInfo?.plot || item.plot}
+          {tmdbMeta?.trailerUrl ? (
+            <PrismPressable onPress={handleOpenTrailer} accessibilityLabel="Fragmanı İzle">
+              <LiquidGlassSurface style={styles.trailerPill} interactive>
+                <PrismIcon name="play.rectangle.fill" size={15} color="#FFFFFF" />
+                <Text style={styles.trailerPillText}>Fragmanı İzle</Text>
+              </LiquidGlassSurface>
+            </PrismPressable>
+          ) : null}
+        </View>
+
+        {plotText ? (
+          <Text style={styles.plotText} numberOfLines={5}>
+            {plotText}
           </Text>
+        ) : null}
+
+        {tmdbMeta?.cast && tmdbMeta.cast.length > 0 ? (
+          <View style={styles.castSection}>
+            <Text style={styles.castHeading}>Oyuncu Kadrosu</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.castRow}
+            >
+              {tmdbMeta.cast.map((member) => (
+                <View key={member.id} style={styles.castCard}>
+                  <View style={styles.castAvatarBox}>
+                    {member.profileUrl ? (
+                      <Image
+                        source={{ uri: member.profileUrl }}
+                        style={styles.castAvatarImg}
+                        contentFit="cover"
+                      />
+                    ) : (
+                      <Text style={styles.castInitial}>
+                        {member.name.slice(0, 1).toUpperCase()}
+                      </Text>
+                    )}
+                  </View>
+                  <Text style={styles.castName} numberOfLines={1}>
+                    {member.name}
+                  </Text>
+                  {member.character ? (
+                    <Text style={styles.castRole} numberOfLines={1}>
+                      {member.character}
+                    </Text>
+                  ) : null}
+                </View>
+              ))}
+            </ScrollView>
+          </View>
         ) : null}
 
         {/* Season Picker + Episodes for Series */}
@@ -535,6 +620,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     gap: 20,
   },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   primaryPill: {
     width: '100%',
     backgroundColor: '#FFFFFF',
@@ -545,16 +635,82 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
+  primaryPillFlex: {
+    flex: 1,
+    width: undefined,
+  },
   primaryPillText: {
     color: '#000000',
     fontSize: 17,
     fontWeight: '600',
     letterSpacing: -0.2,
   },
+  trailerPill: {
+    borderRadius: 9999,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  trailerPillText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
+  },
   plotText: {
     fontSize: 14,
     lineHeight: 20,
     color: PRISM_COLORS.textSecondary,
+  },
+  castSection: {
+    gap: 10,
+  },
+  castHeading: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  castRow: {
+    gap: 10,
+    paddingRight: 8,
+  },
+  castCard: {
+    width: 82,
+    alignItems: 'center',
+    gap: 5,
+  },
+  castAvatarBox: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    overflow: 'hidden',
+    backgroundColor: PRISM_COLORS.surfaceCard,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  castAvatarImg: {
+    width: '100%',
+    height: '100%',
+  },
+  castInitial: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  castName: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  castRole: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 10,
+    textAlign: 'center',
   },
   episodesSection: {
     gap: 12,

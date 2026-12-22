@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -18,11 +18,15 @@ import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { Category, SmoothMotionMode, UiAnimationMode } from '@/types/iptv';
 import {
+  countDeadStreams,
   deleteProfileAndData,
   getAllCategoriesForProfile,
+  getLiveStreamsForHealthCheck,
   getWatchProgressForStream,
   listCategoryFlagsForBackup,
   listWatchProgress,
+  markStreamsDead,
+  unhideAllDeadStreams,
   updateCategoryFlags,
 } from '@/db/database';
 import { syncUnifiedProvider } from '@/providers/unifiedSync';
@@ -33,6 +37,12 @@ import {
   restoreAutoLocalBackup,
 } from '@/services/backupService';
 import { cleanupAllWatchedOfflineDownloads } from '@/services/downloadManager';
+import {
+  pingIptvServer,
+  scanStreamsHealth,
+  ServerPingResult,
+  StreamHealthScanProgress,
+} from '@/services/streamHealthChecker';
 
 const MOTION_OPTIONS: Array<{ key: SmoothMotionMode; label: string }> = [
   { key: 'off', label: 'Doğal' },
@@ -84,6 +94,7 @@ export default function SettingsScreen() {
     liveFormat,
     userAgent,
     openSubtitlesApiKey,
+    tmdbApiKey,
     autoDeleteWatchedDownloads,
     toggleYadif2x,
     setSmoothMotionMode,
@@ -92,6 +103,7 @@ export default function SettingsScreen() {
     setLiveFormat,
     setUserAgent,
     setOpenSubtitlesApiKey,
+    setTmdbApiKey,
     toggleAutoDeleteWatchedDownloads,
     removeDownloadState,
     refreshProfiles,
@@ -107,10 +119,43 @@ export default function SettingsScreen() {
     exists: false,
   });
   const [expandedPanel, setExpandedPanel] = useState<
-    null | 'account' | 'engine' | 'format' | 'buffer' | 'backup' | 'categories'
+    null | 'account' | 'engine' | 'format' | 'buffer' | 'backup' | 'categories' | 'health'
   >(null);
+  const [pingResult, setPingResult] = useState<ServerPingResult | null>(null);
+  const [pinging, setPinging] = useState(false);
+  const [healthCatId, setHealthCatId] = useState<string>('all');
+  const [scanningHealth, setScanningHealth] = useState(false);
+  const [scanProgress, setScanProgress] = useState<StreamHealthScanProgress | null>(null);
+  const [hiddenDeadCount, setHiddenDeadCount] = useState(0);
+  const scanAbortRef = useRef<AbortController | null>(null);
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
+
+  const runServerPing = async () => {
+    if (!activeProfile?.serverUrl) {
+      setPingResult(null);
+      return;
+    }
+    setPinging(true);
+    try {
+      const res = await pingIptvServer(activeProfile.serverUrl, userAgent);
+      setPingResult(res);
+    } finally {
+      setPinging(false);
+    }
+  };
+
+  useEffect(() => {
+    runServerPing().catch(() => {});
+  }, [activeProfile?.id, activeProfile?.serverUrl]);
+
+  useEffect(() => {
+    if (!activeProfileId) {
+      setHiddenDeadCount(0);
+      return;
+    }
+    countDeadStreams(activeProfileId).then(setHiddenDeadCount).catch(() => {});
+  }, [activeProfileId, expandedPanel]);
 
   useEffect(() => {
     getAutoLocalBackupInfo().then(setAutoBackupInfo).catch(() => {});
@@ -185,6 +230,7 @@ export default function SettingsScreen() {
           uiAnimationMode,
           liveFormat,
           openSubtitlesApiKey,
+          tmdbApiKey,
           autoDeleteWatchedDownloads,
         },
       });
@@ -226,6 +272,54 @@ export default function SettingsScreen() {
   const togglePanel = (key: NonNullable<typeof expandedPanel>) => {
     Haptics.selectionAsync().catch(() => {});
     setExpandedPanel((prev) => (prev === key ? null : key));
+  };
+
+  const handleStartHealthScan = async () => {
+    if (!activeProfileId) return;
+    if (scanningHealth) {
+      scanAbortRef.current?.abort();
+      setScanningHealth(false);
+      return;
+    }
+    const controller = new AbortController();
+    scanAbortRef.current = controller;
+    setScanningHealth(true);
+    setScanProgress(null);
+    try {
+      const targets = await getLiveStreamsForHealthCheck(activeProfileId, healthCatId, 80);
+      if (targets.length === 0) {
+        Alert.alert('Bilgi', 'Taranacak canlı kanal bulunamadı.');
+        return;
+      }
+      const result = await scanStreamsHealth({
+        streams: targets,
+        userAgent,
+        concurrency: 6,
+        signal: controller.signal,
+        onProgress: (p) => setScanProgress(p),
+      });
+      setScanProgress(result);
+    } finally {
+      setScanningHealth(false);
+    }
+  };
+
+  const handleHideDeadStreams = async () => {
+    if (!activeProfileId || !scanProgress?.deadIds.length) return;
+    await markStreamsDead(scanProgress.deadIds, true);
+    const count = scanProgress.deadIds.length;
+    setScanProgress(null);
+    setHiddenDeadCount(await countDeadStreams(activeProfileId));
+    bumpCatalogVersion();
+    Alert.alert('Temizlendi', `${count} ölü kanal listeden gizlendi.`);
+  };
+
+  const handleUnhideDeadStreams = async () => {
+    if (!activeProfileId) return;
+    await unhideAllDeadStreams(activeProfileId);
+    setHiddenDeadCount(0);
+    bumpCatalogVersion();
+    Alert.alert('Geri Açıldı', 'Gizlenen tüm ölü kanallar tekrar listeye eklendi.');
   };
 
   const motionLabel =
@@ -280,6 +374,43 @@ export default function SettingsScreen() {
                 </PrismPressable>
               );
             })}
+            {activeProfile ? (
+              <View style={styles.pingBanner}>
+                <View style={styles.pingLeft}>
+                  <View
+                    style={[
+                      styles.pingDot,
+                      {
+                        backgroundColor: pinging
+                          ? PRISM_COLORS.textSecondary
+                          : pingResult?.tier === 'excellent'
+                            ? PRISM_COLORS.iosGreen
+                            : pingResult?.tier === 'medium'
+                              ? '#FFD60A'
+                              : PRISM_COLORS.liveRed,
+                      },
+                    ]}
+                  />
+                  <Text style={styles.pingText} numberOfLines={1}>
+                    {pinging
+                      ? 'Sunucu gecikmesi ölçülüyor...'
+                      : pingResult
+                        ? `Ping Testi: ${pingResult.label}`
+                        : 'Ping Testi'}
+                  </Text>
+                </View>
+                <PrismPressable
+                  style={styles.pingRefreshBtn}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    void runServerPing();
+                  }}
+                  disabled={pinging}
+                >
+                  <Text style={styles.pingRefreshText}>{pinging ? '...' : 'Ölç'}</Text>
+                </PrismPressable>
+              </View>
+            ) : null}
             <View style={styles.inlineActions}>
               <PrismPressable
                 style={styles.inlinePill}
@@ -495,12 +626,56 @@ export default function SettingsScreen() {
               placeholderTextColor={PRISM_COLORS.textSecondary}
               style={styles.apiInput}
             />
+            <TextInput
+              value={tmdbApiKey}
+              onChangeText={setTmdbApiKey}
+              placeholder="TMDB API Key — 4K Afiş/Özet/Fragman (isteğe bağlı)"
+              placeholderTextColor={PRISM_COLORS.textSecondary}
+              style={styles.apiInput}
+            />
             {cats.slice(0, 12).map((c) => (
               <View key={c.id} style={styles.subRow}>
                 <Text style={styles.subText} numberOfLines={1}>
                   {c.name}
                 </Text>
-                <View style={styles.inlineActions}>
+                {activeProfile ? (
+              <View style={styles.pingBanner}>
+                <View style={styles.pingLeft}>
+                  <View
+                    style={[
+                      styles.pingDot,
+                      {
+                        backgroundColor: pinging
+                          ? PRISM_COLORS.textSecondary
+                          : pingResult?.tier === 'excellent'
+                            ? PRISM_COLORS.iosGreen
+                            : pingResult?.tier === 'medium'
+                              ? '#FFD60A'
+                              : PRISM_COLORS.liveRed,
+                      },
+                    ]}
+                  />
+                  <Text style={styles.pingText} numberOfLines={1}>
+                    {pinging
+                      ? 'Sunucu gecikmesi ölçülüyor...'
+                      : pingResult
+                        ? `Ping Testi: ${pingResult.label}`
+                        : 'Ping Testi'}
+                  </Text>
+                </View>
+                <PrismPressable
+                  style={styles.pingRefreshBtn}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    void runServerPing();
+                  }}
+                  disabled={pinging}
+                >
+                  <Text style={styles.pingRefreshText}>{pinging ? '...' : 'Ölç'}</Text>
+                </PrismPressable>
+              </View>
+            ) : null}
+            <View style={styles.inlineActions}>
                   <PrismPressable
                     onPress={async () => {
                       await updateCategoryFlags(c.id, { isHidden: !c.isHidden });
@@ -525,6 +700,104 @@ export default function SettingsScreen() {
           </View>
         ) : null}
 
+        <PrismPressable style={[styles.row, styles.rowBorder]} onPress={() => togglePanel('health')}>
+          <View style={styles.rowLeft}>
+            <SettingsBadge icon="antenna.radiowaves.left.and.right" bg={PRISM_COLORS.liveRed} />
+            <Text style={styles.rowLabel}>Ölü Kanal Tarayıcı</Text>
+          </View>
+          <View style={styles.rowRight}>
+            <Text style={styles.rowValue}>
+              {hiddenDeadCount > 0 ? `${hiddenDeadCount} Gizli` : 'Tara'}
+            </Text>
+            <PrismIcon name="chevron.right" size={14} color={PRISM_COLORS.textSecondary} />
+          </View>
+        </PrismPressable>
+
+        {expandedPanel === 'health' ? (
+          <View style={styles.expandedArea}>
+            <Text style={styles.subHint}>
+              Seçili kategorideki canlı yayınlara paralel bağlantı testi atarak çalışmayan kanalları gizler.
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.chipRow}>
+                <PrismPressable
+                  style={[styles.miniChip, healthCatId === 'all' && styles.miniChipActive]}
+                  onPress={() => setHealthCatId('all')}
+                >
+                  <Text style={[styles.miniChipText, healthCatId === 'all' && { color: '#000000' }]}>
+                    Tümü (İlk 80)
+                  </Text>
+                </PrismPressable>
+                {cats
+                  .filter((c) => c.kind === 'live')
+                  .slice(0, 12)
+                  .map((c) => {
+                    const active = healthCatId === c.id;
+                    return (
+                      <PrismPressable
+                        key={c.id}
+                        style={[styles.miniChip, active && styles.miniChipActive]}
+                        onPress={() => setHealthCatId(c.id)}
+                      >
+                        <Text
+                          style={[styles.miniChipText, active && { color: '#000000' }]}
+                          numberOfLines={1}
+                        >
+                          {c.name}
+                        </Text>
+                      </PrismPressable>
+                    );
+                  })}
+              </View>
+            </ScrollView>
+
+            {scanProgress ? (
+              <Text style={styles.subText}>
+                {scanProgress.checked} / {scanProgress.total} tarandı • {scanProgress.aliveCount} canlı •{' '}
+                {scanProgress.deadIds.length} ölü
+              </Text>
+            ) : null}
+
+            <View style={styles.inlineActions}>
+              <PrismPressable
+                style={styles.inlinePill}
+                onPress={handleStartHealthScan}
+                disabled={!activeProfileId}
+              >
+                {scanningHealth ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <PrismIcon name="speedometer" size={14} color="#FFFFFF" />
+                )}
+                <Text style={styles.inlinePillText}>
+                  {scanningHealth ? 'Taramayı Durdur' : 'Ölü Kanalları Tara'}
+                </Text>
+              </PrismPressable>
+
+              {scanProgress && scanProgress.deadIds.length > 0 && !scanningHealth ? (
+                <PrismPressable
+                  style={[styles.inlinePill, { backgroundColor: PRISM_COLORS.liveRed }]}
+                  onPress={handleHideDeadStreams}
+                >
+                  <PrismIcon name="trash" size={14} color="#FFFFFF" />
+                  <Text style={styles.inlinePillText}>
+                    Ölü Kanalları Gizle ({scanProgress.deadIds.length})
+                  </Text>
+                </PrismPressable>
+              ) : null}
+
+              {hiddenDeadCount > 0 ? (
+                <PrismPressable style={styles.inlinePill} onPress={handleUnhideDeadStreams}>
+                  <PrismIcon name="arrow.triangle.2.circlepath" size={14} color="#FFFFFF" />
+                  <Text style={styles.inlinePillText}>
+                    Gizlileri Geri Aç ({hiddenDeadCount})
+                  </Text>
+                </PrismPressable>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+
         <PrismPressable style={[styles.row, styles.rowBorder]} onPress={() => togglePanel('backup')}>
           <View style={styles.rowLeft}>
             <SettingsBadge icon="externaldrive.fill" bg={PRISM_COLORS.iosBlue} />
@@ -543,6 +816,43 @@ export default function SettingsScreen() {
                 ? `Otomatik Yerel Yedek: ${autoBackupInfo.modifiedAt || 'Mevcut'} (Dosyalar > PrismTV)`
                 : 'Hesap, favori veya izleme geçmişi değiştiğinde otomatik yerel yedek oluşturulur.'}
             </Text>
+            {activeProfile ? (
+              <View style={styles.pingBanner}>
+                <View style={styles.pingLeft}>
+                  <View
+                    style={[
+                      styles.pingDot,
+                      {
+                        backgroundColor: pinging
+                          ? PRISM_COLORS.textSecondary
+                          : pingResult?.tier === 'excellent'
+                            ? PRISM_COLORS.iosGreen
+                            : pingResult?.tier === 'medium'
+                              ? '#FFD60A'
+                              : PRISM_COLORS.liveRed,
+                      },
+                    ]}
+                  />
+                  <Text style={styles.pingText} numberOfLines={1}>
+                    {pinging
+                      ? 'Sunucu gecikmesi ölçülüyor...'
+                      : pingResult
+                        ? `Ping Testi: ${pingResult.label}`
+                        : 'Ping Testi'}
+                  </Text>
+                </View>
+                <PrismPressable
+                  style={styles.pingRefreshBtn}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    void runServerPing();
+                  }}
+                  disabled={pinging}
+                >
+                  <Text style={styles.pingRefreshText}>{pinging ? '...' : 'Ölç'}</Text>
+                </PrismPressable>
+              </View>
+            ) : null}
             <View style={styles.inlineActions}>
               <PrismPressable style={styles.inlinePill} onPress={handleExportBackup}>
                 <PrismIcon name="square.and.arrow.up" size={14} color="#FFFFFF" />
@@ -717,5 +1027,44 @@ const styles = StyleSheet.create({
     color: PRISM_COLORS.liveRed,
     fontSize: 15,
     fontWeight: '500',
+  },
+  pingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: PRISM_COLORS.surfaceCard,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 10,
+  },
+  pingLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  pingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  pingText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    flex: 1,
+  },
+  pingRefreshBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 9999,
+    backgroundColor: PRISM_COLORS.bentoPressed,
+  },
+  pingRefreshText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '600',
   },
 });

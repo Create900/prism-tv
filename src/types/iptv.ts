@@ -160,6 +160,31 @@ export interface PrismBackupPayload {
     uiAnimationMode?: UiAnimationMode;
     liveFormat?: LiveStreamFormat;
     openSubtitlesApiKey: string;
+    tmdbApiKey?: string;
     autoDeleteWatchedDownloads?: boolean;
   };
+}
+
+export interface TmdbCastMember {
+  id: number;
+  name: string;
+  character?: string;
+  profileUrl?: string;
+}
+
+export interface TmdbEnrichment {
+  streamId: string;
+  tmdbId?: number;
+  mediaType: 'movie' | 'tv';
+  title?: string;
+  overview?: string;
+  posterUrl?: string;
+  backdropUrl?: string;
+  voteAverage?: string;
+  releaseYear?: string;
+  trailerKey?: string;
+  trailerUrl?: string;
+  cast: TmdbCastMember[];
+  source: 'tmdb' | 'fallback';
+  updatedAt: string;
 }

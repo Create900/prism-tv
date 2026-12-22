@@ -6,6 +6,7 @@ import {
   PrismBackupPayload,
   Profile,
   StreamItem,
+  TmdbEnrichment,
   WatchProgress,
 } from '@/types/iptv';
 
@@ -637,4 +638,46 @@ export async function updateXtreamLiveFormat(liveFormat: LiveStreamFormat): Prom
 
 export async function findAlternativeQualityStreams(_stream: StreamItem): Promise<StreamItem[]> {
   return [];
+}
+
+const tmdbCacheWeb: Record<string, TmdbEnrichment> = {};
+const deadStreamIdsWeb = new Set<string>();
+
+export async function getCachedTmdbMeta(streamId: string): Promise<TmdbEnrichment | null> {
+  return tmdbCacheWeb[streamId] ?? null;
+}
+
+export async function saveCachedTmdbMeta(meta: TmdbEnrichment): Promise<void> {
+  tmdbCacheWeb[meta.streamId] = meta;
+}
+
+export async function getLiveStreamsForHealthCheck(
+  profileId: string,
+  categoryId?: string,
+  limit = 80
+): Promise<StreamItem[]> {
+  return streamsState
+    .filter(
+      (s) =>
+        s.profileId === profileId &&
+        s.kind === 'live' &&
+        (!categoryId || categoryId === 'all' || s.categoryId === categoryId) &&
+        !deadStreamIdsWeb.has(s.id)
+    )
+    .slice(0, limit);
+}
+
+export async function markStreamsDead(streamIds: string[], isDead: boolean): Promise<void> {
+  for (const id of streamIds) {
+    if (isDead) deadStreamIdsWeb.add(id);
+    else deadStreamIdsWeb.delete(id);
+  }
+}
+
+export async function unhideAllDeadStreams(_profileId: string): Promise<void> {
+  deadStreamIdsWeb.clear();
+}
+
+export async function countDeadStreams(_profileId: string): Promise<number> {
+  return deadStreamIdsWeb.size;
 }

@@ -9,6 +9,8 @@ import {
   Profile,
   ProviderType,
   StreamItem,
+  TmdbCastMember,
+  TmdbEnrichment,
   WatchProgress,
 } from '@/types/iptv';
 import {
@@ -17,7 +19,7 @@ import {
   normalizeChannelRootName,
 } from '@/utils/channelQuality';
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 interface ProfileRow {
   id: string;
@@ -175,7 +177,8 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
         snapshot_uri TEXT,
         remote_id TEXT,
         catchup_days INTEGER DEFAULT 0,
-        http_headers TEXT
+        http_headers TEXT,
+        is_dead INTEGER NOT NULL DEFAULT 0
       );
 
       CREATE INDEX IF NOT EXISTS idx_streams_cat ON streams(profile_id, kind, category_id);
@@ -215,6 +218,23 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
         status TEXT NOT NULL,
         resumable_data TEXT
       );
+
+      CREATE TABLE IF NOT EXISTS tmdb_cache (
+        stream_id TEXT PRIMARY KEY,
+        tmdb_id INTEGER,
+        media_type TEXT NOT NULL,
+        title TEXT,
+        overview TEXT,
+        poster_url TEXT,
+        backdrop_url TEXT,
+        vote_average TEXT,
+        release_year TEXT,
+        trailer_key TEXT,
+        trailer_url TEXT,
+        cast_json TEXT,
+        source TEXT NOT NULL DEFAULT 'fallback',
+        updated_at TEXT NOT NULL
+      );
     `);
 
     const versionRow = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -247,6 +267,13 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(streams)');
       if (!cols.some((col) => col.name === 'http_headers')) {
         await db.execAsync('ALTER TABLE streams ADD COLUMN http_headers TEXT;');
+      }
+    }
+
+    if (currentVersion < 4) {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(streams)');
+      if (!cols.some((col) => col.name === 'is_dead')) {
+        await db.execAsync('ALTER TABLE streams ADD COLUMN is_dead INTEGER NOT NULL DEFAULT 0;');
       }
     }
 
@@ -611,6 +638,7 @@ export async function getStreamsPage(opts: {
        INNER JOIN favorites f ON f.stream_id = s.id
        LEFT JOIN categories c ON c.id = s.category_id
        WHERE s.profile_id = ? AND s.kind = ?
+         AND (s.is_dead IS NULL OR s.is_dead = 0)
          AND (c.is_hidden IS NULL OR c.is_hidden = 0)
          ${lock.clause}
        ORDER BY f.created_at DESC, s.rowid ASC
@@ -625,6 +653,7 @@ export async function getStreamsPage(opts: {
       `SELECT s.* FROM streams s
        LEFT JOIN categories c ON c.id = s.category_id
        WHERE s.profile_id = ? AND s.kind = ? AND s.category_id = ?
+         AND (s.is_dead IS NULL OR s.is_dead = 0)
          AND (c.is_hidden IS NULL OR c.is_hidden = 0)
          ${lock.clause}
        ORDER BY s.rowid ASC
@@ -639,6 +668,7 @@ export async function getStreamsPage(opts: {
     `SELECT s.* FROM streams s
      LEFT JOIN categories c ON c.id = s.category_id
      WHERE s.profile_id = ? AND s.kind = ?
+       AND (s.is_dead IS NULL OR s.is_dead = 0)
        AND (c.is_hidden IS NULL OR c.is_hidden = 0)
        ${lock.clause}
      ORDER BY s.rowid ASC
@@ -679,6 +709,7 @@ export async function searchStreamsFTS(
        LEFT JOIN categories c ON c.id = s.category_id
        WHERE streams_fts MATCH ?
          AND s.profile_id = ?
+         AND (s.is_dead IS NULL OR s.is_dead = 0)
          AND (c.is_hidden IS NULL OR c.is_hidden = 0)
          ${lock.clause}
        ORDER BY s.rowid ASC
@@ -879,6 +910,7 @@ export async function getContinueWatchingStreams(opts: {
      WHERE s.profile_id = ?
        AND w.completed = 0
        AND w.position_sec > 15
+       AND (s.is_dead IS NULL OR s.is_dead = 0)
        AND (c.is_hidden IS NULL OR c.is_hidden = 0)
        ${whereKind}
        ${lock.clause}
@@ -1059,4 +1091,134 @@ function parseHttpHeaders(raw: string | null): Record<string, string> | undefine
   } catch {
     return undefined;
   }
+}
+
+export async function getCachedTmdbMeta(streamId: string): Promise<TmdbEnrichment | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{
+    stream_id: string;
+    tmdb_id: number | null;
+    media_type: 'movie' | 'tv';
+    title: string | null;
+    overview: string | null;
+    poster_url: string | null;
+    backdrop_url: string | null;
+    vote_average: string | null;
+    release_year: string | null;
+    trailer_key: string | null;
+    trailer_url: string | null;
+    cast_json: string | null;
+    source: 'tmdb' | 'fallback';
+    updated_at: string;
+  }>('SELECT * FROM tmdb_cache WHERE stream_id = ?', [streamId]);
+  if (!row) return null;
+  let cast: TmdbCastMember[] = [];
+  if (row.cast_json) {
+    try {
+      const parsed = JSON.parse(row.cast_json);
+      if (Array.isArray(parsed)) cast = parsed;
+    } catch {
+      cast = [];
+    }
+  }
+  return {
+    streamId: row.stream_id,
+    tmdbId: row.tmdb_id ?? undefined,
+    mediaType: row.media_type,
+    title: row.title ?? undefined,
+    overview: row.overview ?? undefined,
+    posterUrl: row.poster_url ?? undefined,
+    backdropUrl: row.backdrop_url ?? undefined,
+    voteAverage: row.vote_average ?? undefined,
+    releaseYear: row.release_year ?? undefined,
+    trailerKey: row.trailer_key ?? undefined,
+    trailerUrl: row.trailer_url ?? undefined,
+    cast,
+    source: row.source === 'tmdb' ? 'tmdb' : 'fallback',
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function saveCachedTmdbMeta(meta: TmdbEnrichment): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT OR REPLACE INTO tmdb_cache
+     (stream_id, tmdb_id, media_type, title, overview, poster_url, backdrop_url, vote_average, release_year, trailer_key, trailer_url, cast_json, source, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      meta.streamId,
+      meta.tmdbId ?? null,
+      meta.mediaType,
+      meta.title ?? null,
+      meta.overview ?? null,
+      meta.posterUrl ?? null,
+      meta.backdropUrl ?? null,
+      meta.voteAverage ?? null,
+      meta.releaseYear ?? null,
+      meta.trailerKey ?? null,
+      meta.trailerUrl ?? null,
+      JSON.stringify(meta.cast ?? []),
+      meta.source,
+      meta.updatedAt,
+    ]
+  );
+}
+
+export async function getLiveStreamsForHealthCheck(
+  profileId: string,
+  categoryId?: string,
+  limit = 80
+): Promise<StreamItem[]> {
+  const db = await getDatabase();
+  if (categoryId && categoryId !== 'all') {
+    const rows = await db.getAllAsync<StreamRow>(
+      `SELECT * FROM streams
+       WHERE profile_id = ? AND kind = 'live' AND category_id = ?
+         AND (is_dead IS NULL OR is_dead = 0)
+       ORDER BY rowid ASC LIMIT ?`,
+      [profileId, categoryId, limit]
+    );
+    return rows.map(mapStreamRow);
+  }
+  const rows = await db.getAllAsync<StreamRow>(
+    `SELECT * FROM streams
+     WHERE profile_id = ? AND kind = 'live'
+       AND (is_dead IS NULL OR is_dead = 0)
+     ORDER BY rowid ASC LIMIT ?`,
+    [profileId, limit]
+  );
+  return rows.map(mapStreamRow);
+}
+
+export async function markStreamsDead(streamIds: string[], isDead: boolean): Promise<void> {
+  if (!streamIds.length) return;
+  const db = await getDatabase();
+  await db.withTransactionAsync(async () => {
+    const CHUNK = 150;
+    for (let i = 0; i < streamIds.length; i += CHUNK) {
+      const slice = streamIds.slice(i, i + CHUNK);
+      const placeholders = slice.map(() => '?').join(',');
+      await db.runAsync(
+        `UPDATE streams SET is_dead = ? WHERE id IN (${placeholders})`,
+        [isDead ? 1 : 0, ...slice]
+      );
+    }
+  });
+}
+
+export async function unhideAllDeadStreams(profileId: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    'UPDATE streams SET is_dead = 0 WHERE profile_id = ? AND is_dead = 1',
+    [profileId]
+  );
+}
+
+export async function countDeadStreams(profileId: string): Promise<number> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ cnt: number }>(
+    'SELECT COUNT(*) AS cnt FROM streams WHERE profile_id = ? AND is_dead = 1',
+    [profileId]
+  );
+  return Number(row?.cnt ?? 0);
 }

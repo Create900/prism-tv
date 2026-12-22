@@ -1,6 +1,7 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   StyleSheet,
   Text,
   View,
@@ -11,9 +12,15 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
-import { getCategoriesByKind, getStreamsPage } from '@/db/database';
+import {
+  getCategoriesByKind,
+  getStreamsPage,
+  markStreamsDead,
+} from '@/db/database';
+import { scanStreamsHealth } from '@/services/streamHealthChecker';
 import { fetchXtreamShortEpg } from '@/providers/xtreamAdapter';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { Category, ShortEpgInfo, StreamItem } from '@/types/iptv';
@@ -107,9 +114,13 @@ export default function LiveTvScreen() {
     catalogVersion,
     favorites,
     unlockedCategoryIds,
+    userAgent,
     setNowPlaying,
     toggleFavorite,
+    bumpCatalogVersion,
   } = usePrismStore();
+
+  const [scanningDead, setScanningDead] = useState(false);
 
   const [filter, setFilter] = useState<EpgFilter>('all');
   const [cats, setCats] = useState<Category[]>([]);
@@ -223,10 +234,62 @@ export default function LiveTvScreen() {
     [toggleFavorite]
   );
 
+  const handleQuickScanDead = useCallback(async () => {
+    if (scanningDead || filteredChannels.length === 0) return;
+    Haptics.selectionAsync().catch(() => {});
+    setScanningDead(true);
+    try {
+      const targets = filteredChannels.slice(0, 50);
+      const res = await scanStreamsHealth({
+        streams: targets,
+        userAgent,
+        concurrency: 6,
+      });
+      if (res.deadIds.length === 0) {
+        Alert.alert('Tarama Tamamlandı', `${res.total} kanalın tamamı erişilebilir.`);
+        return;
+      }
+      Alert.alert(
+        'Ölü Kanallar Tespit Edildi',
+        `${res.total} kanal tarandı, ${res.deadIds.length} ölü yayın bulundu. Gizlensin mi?`,
+        [
+          { text: 'Vazgeç', style: 'cancel' },
+          {
+            text: `Gizle (${res.deadIds.length})`,
+            style: 'destructive',
+            onPress: async () => {
+              await markStreamsDead(res.deadIds, true);
+              bumpCatalogVersion();
+            },
+          },
+        ]
+      );
+    } finally {
+      setScanningDead(false);
+    }
+  }, [scanningDead, filteredChannels, userAgent, bumpCatalogVersion]);
+
   return (
     <View style={[styles.screen, { paddingTop: Math.max(insets.top + 8, 24) }]}>
       <View style={styles.header}>
-        <Text style={styles.largeTitle}>Canlı TV</Text>
+        <View style={styles.titleRow}>
+          <Text style={styles.largeTitle}>Canlı TV</Text>
+          {filteredChannels.length > 0 ? (
+            <PrismPressable
+              onPress={handleQuickScanDead}
+              accessibilityLabel="Ölü kanalları tara"
+              disabled={scanningDead}
+            >
+              <LiquidGlassSurface style={styles.scanBtn} interactive>
+                {scanningDead ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <PrismIcon name="speedometer" size={16} color="#FFFFFF" />
+                )}
+              </LiquidGlassSurface>
+            </PrismPressable>
+          ) : null}
+        </View>
 
         <LiquidGlassSurface style={styles.segmentedWrap} tintColor="rgba(28, 28, 30, 0.65)">
           <View style={styles.segmentedRow}>
@@ -318,6 +381,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.4,
     color: PRISM_COLORS.textPrimary,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  scanBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   segmentedWrap: {
     borderRadius: 9999,

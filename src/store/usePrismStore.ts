@@ -57,6 +57,7 @@ interface PrismStore {
   liveFormat: LiveStreamFormat;
   userAgent: string;
   openSubtitlesApiKey: string;
+  tmdbApiKey: string;
   autoDeleteWatchedDownloads: boolean;
 
   // Accessibility / Liquid Glass & UI Animations
@@ -87,6 +88,7 @@ interface PrismStore {
   setLiveFormat: (fmt: LiveStreamFormat) => void;
   setUserAgent: (ua: string) => void;
   setOpenSubtitlesApiKey: (key: string) => void;
+  setTmdbApiKey: (key: string) => void;
   toggleAutoDeleteWatchedDownloads: () => void;
   unlockCategory: (catId: string) => void;
   toggleFavorite: (streamId: string) => Promise<void>;
@@ -131,6 +133,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   liveFormat: 'ts',
   userAgent: 'VLC/3.0.20 LibVLC',
   openSubtitlesApiKey: '',
+  tmdbApiKey: '',
   autoDeleteWatchedDownloads: false,
   reduceTransparency: false,
   uiAnimationMode: 'subtle',
@@ -139,7 +142,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   hydrate: async () => {
     try {
       await recoverInterruptedDownloads();
-      const [profiles, favs, dls, savedActiveId, yadif, motion, aspectStr, cachingStr, uiAnim, fmt, ua, osKey, autoDelStr, reduceTrans] =
+      const [profiles, favs, dls, savedActiveId, yadif, motion, aspectStr, cachingStr, uiAnim, fmt, ua, osKey, tmdbKey, autoDelStr, reduceTrans] =
         await Promise.all([
           listProfiles(),
           listFavoriteIds(),
@@ -153,6 +156,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
           getPref('liveFormat', 'ts'),
           getPref('userAgent', 'VLC/3.0.20 LibVLC'),
           getPref('openSubtitlesApiKey', ''),
+          getPref('tmdbApiKey', ''),
           getPref('autoDeleteWatchedDownloads', '0'),
           Platform.OS === 'ios' && typeof AccessibilityInfo.isReduceTransparencyEnabled === 'function'
             ? AccessibilityInfo.isReduceTransparencyEnabled().catch(() => false)
@@ -190,6 +194,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
         liveFormat: (fmt as LiveStreamFormat) || 'ts',
         userAgent: ua || 'VLC/3.0.20 LibVLC',
         openSubtitlesApiKey: osKey || '',
+        tmdbApiKey: tmdbKey || '',
         autoDeleteWatchedDownloads: autoDelStr === '1',
         reduceTransparency: reduceTrans,
         isHydrated: true,
@@ -326,6 +331,11 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   setOpenSubtitlesApiKey: (key) => {
     set({ openSubtitlesApiKey: key });
     setPref('openSubtitlesApiKey', key).catch(() => {});
+  },
+
+  setTmdbApiKey: (key) => {
+    set({ tmdbApiKey: key });
+    setPref('tmdbApiKey', key).catch(() => {});
   },
 
   toggleAutoDeleteWatchedDownloads: () => {
