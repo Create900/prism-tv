@@ -221,7 +221,7 @@ export default function PlayerScreen() {
     } else if (status === 'readyToPlay') {
       setIsBuffering(false);
       const targetSeek = pendingSeekRef.current;
-      if (nowPlaying && targetSeek > 10 && didInitialSeekRef.current !== nowPlaying.id) {
+      if (nowPlaying && targetSeek > 5 && didInitialSeekRef.current !== nowPlaying.id) {
         didInitialSeekRef.current = nowPlaying.id;
         avPlayer.currentTime = targetSeek;
       }
@@ -482,7 +482,14 @@ export default function PlayerScreen() {
           subtitleTrackIndex={subIdx}
           externalSubtitleUri={externalSubtitleUri ?? undefined}
           subtitleDelayMs={subtitleDelayMs}
-          onLoad={() => setIsBuffering(false)}
+          onLoad={() => {
+            setIsBuffering(false);
+            const targetSeek = pendingSeekRef.current;
+            if (nowPlaying && targetSeek > 5 && didInitialSeekRef.current !== nowPlaying.id) {
+              didInitialSeekRef.current = nowPlaying.id;
+              vlcRef.current?.seekTo(targetSeek).catch(() => {});
+            }
+          }}
           onTracksLoaded={(e) => {
             setAudioTracks(e.nativeEvent.audioTracks ?? []);
             setSubTracks(e.nativeEvent.subtitleTracks ?? []);

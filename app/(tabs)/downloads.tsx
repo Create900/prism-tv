@@ -7,6 +7,7 @@ import * as Haptics from 'expo-haptics';
 import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
+import { getWatchProgressForStream } from '@/db/database';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import {
   formatBytes,
@@ -16,7 +17,7 @@ import {
   resumeOfflineDownload,
   startOfflineDownload,
 } from '@/services/downloadManager';
-import { DownloadItem } from '@/types/iptv';
+import { DownloadItem, WatchProgress } from '@/types/iptv';
 
 function isAvPlayerFile(uri: string): boolean {
   return /\.(mp4|m4v|mov)(\?|$)/i.test(uri);
@@ -32,6 +33,7 @@ export default function ArchiveTabScreen() {
 
   const [editMode, setEditMode] = useState(false);
   const [diskStats, setDiskStats] = useState({ usedBytes: 0, freeBytes: 0, totalBytes: 0 });
+  const [progressMap, setProgressMap] = useState<Record<string, WatchProgress>>({});
 
   const refreshDiskStats = useCallback(() => {
     getOfflineStorageStats(downloads)
@@ -42,7 +44,22 @@ export default function ArchiveTabScreen() {
   useFocusEffect(
     useCallback(() => {
       refreshDiskStats();
-    }, [refreshDiskStats])
+      if (downloads.length === 0) {
+        setProgressMap({});
+        return;
+      }
+      Promise.all(
+        downloads.map(async (d) => [d.streamId, await getWatchProgressForStream(d.streamId)] as const)
+      )
+        .then((entries) => {
+          const next: Record<string, WatchProgress> = {};
+          for (const [sid, wp] of entries) {
+            if (wp) next[sid] = wp;
+          }
+          setProgressMap(next);
+        })
+        .catch(() => {});
+    }, [refreshDiskStats, downloads])
   );
 
   const storageSummary = useMemo(() => {
@@ -75,16 +92,21 @@ export default function ArchiveTabScreen() {
     }
 
     if (item.status === 'done') {
-      setNowPlaying({
-        id: item.streamId,
-        profileId: 'offline',
-        categoryId: 'offline',
-        kind: 'movie',
-        name: item.title,
-        streamUrl: item.localUri,
-        backdropUrl: item.backdropUrl,
-        engineHint: isAvPlayerFile(item.localUri) ? 'AVPlayer' : 'VLCKit',
-      });
+      const wp = progressMap[item.streamId];
+      const seekSec = wp && !wp.completed && wp.positionSec > 5 ? wp.positionSec : 0;
+      setNowPlaying(
+        {
+          id: item.streamId,
+          profileId: 'offline',
+          categoryId: 'offline',
+          kind: 'movie',
+          name: item.title,
+          streamUrl: item.localUri,
+          backdropUrl: item.backdropUrl,
+          engineHint: isAvPlayerFile(item.localUri) ? 'AVPlayer' : 'VLCKit',
+        },
+        { seekSec }
+      );
       router.push('/player');
       return;
     }
@@ -167,6 +189,16 @@ export default function ArchiveTabScreen() {
               const isDone = item.status === 'done';
               const isDownloading = item.status === 'downloading';
               const pctText = `${Math.round(item.progress * 100)}%`;
+              const wp = progressMap[item.streamId];
+              const hasResume = Boolean(
+                isDone && wp && !wp.completed && wp.positionSec > 5 && wp.durationSec > 0
+              );
+              const watchRatio = hasResume
+                ? Math.max(0.05, Math.min(0.96, wp!.positionSec / wp!.durationSec))
+                : 0;
+              const remMin = hasResume
+                ? Math.max(1, Math.round(Math.max(0, wp!.durationSec - wp!.positionSec) / 60))
+                : 0;
 
               return (
                 <PrismPressable
@@ -192,13 +224,22 @@ export default function ArchiveTabScreen() {
                       </Text>
                       <Text style={styles.rowSub} numberOfLines={1}>
                         {isDone
-                          ? `${item.subtitle || 'Çevrimdışı'} • ${item.sizeLabel}`
+                          ? hasResume
+                            ? `${remMin} dk kaldı • ${item.sizeLabel}`
+                            : `${item.subtitle || 'Çevrimdışı'} • ${item.sizeLabel}`
                           : isDownloading
                             ? `İndiriliyor • ${pctText} • ${item.sizeLabel}`
                             : item.status === 'paused'
                               ? `Duraklatıldı • ${pctText}`
                               : `Hata • Tekrar dene`}
                       </Text>
+                      {hasResume ? (
+                        <View style={styles.resumeTrack}>
+                          <View
+                            style={[styles.resumeFill, { width: `${Math.round(watchRatio * 100)}%` }]}
+                          />
+                        </View>
+                      ) : null}
                     </View>
                   </View>
 
@@ -350,6 +391,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: PRISM_COLORS.textSecondary,
     fontVariant: ['tabular-nums'],
+  },
+  resumeTrack: {
+    marginTop: 4,
+    width: '100%',
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: PRISM_COLORS.bentoPressed,
+    overflow: 'hidden',
+  },
+  resumeFill: {
+    height: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 1.5,
   },
   trailingBtn: {
     flexShrink: 0,
