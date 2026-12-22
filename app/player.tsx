@@ -28,15 +28,14 @@ import { getFallbackEngine } from '@/services/streamRouter';
 import { saveWatchProgress } from '@/db/database';
 import { resolveStalkerPlayback } from '@/providers/stalkerAdapter';
 import { downloadSubtitleToCache, searchOpenSubtitles } from '@/services/openSubtitles';
-import { OpenSubtitleResult, SeriesEpisode, StreamItem } from '@/types/iptv';
+import { AspectRatioMode, OpenSubtitleResult, SeriesEpisode, StreamItem } from '@/types/iptv';
 
-type AspectMode = 'contain' | 'fill' | '16:9' | '4:3';
-const ASPECT_MODES: AspectMode[] = ['contain', 'fill', '16:9', '4:3'];
-const ASPECT_LABELS: Record<AspectMode, string> = {
-  contain: 'Doğal',
-  fill: 'Doldur',
+const ASPECT_MODES: AspectRatioMode[] = ['stretch', 'contain', 'fill', '16:9'];
+const ASPECT_LABELS: Record<AspectRatioMode, string> = {
+  stretch: 'Tam Doldur',
+  contain: 'Orijinal',
+  fill: 'Yakınlaştır',
   '16:9': '16:9',
-  '4:3': '4:3',
 };
 
 function fmtTime(sec: number): string {
@@ -75,6 +74,7 @@ export default function PlayerScreen() {
     isPlaying,
     yadif2xEnabled,
     smoothMotionMode,
+    aspectRatioMode: aspectMode,
     networkCachingMs,
     userAgent,
     openSubtitlesApiKey,
@@ -84,6 +84,7 @@ export default function PlayerScreen() {
     setActiveEngine,
     setIsPlaying,
     toggleYadif2x,
+    setAspectRatioMode,
     setExternalSubtitle,
     setSubtitleDelayMs,
   } = usePrismStore();
@@ -98,7 +99,6 @@ export default function PlayerScreen() {
   const [hudVisible, setHudVisible] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isBuffering, setIsBuffering] = useState(true);
-  const [aspectMode, setAspectMode] = useState<AspectMode>('contain');
   const [progressState, setProgressState] = useState({ currentTime: 0, duration: 0 });
 
   const [audioTracks, setAudioTracks] = useState<VlcTrack[]>([]);
@@ -420,7 +420,7 @@ export default function PlayerScreen() {
   const handleCycleAspect = () => {
     Haptics.selectionAsync().catch(() => {});
     const idx = ASPECT_MODES.indexOf(aspectMode);
-    setAspectMode(ASPECT_MODES[(idx + 1) % ASPECT_MODES.length]);
+    setAspectRatioMode(ASPECT_MODES[(idx + 1) % ASPECT_MODES.length]);
   };
 
   const handlePiP = async () => {
@@ -462,7 +462,7 @@ export default function PlayerScreen() {
           ref={videoViewRef}
           player={avPlayer}
           style={StyleSheet.absoluteFill}
-          contentFit={aspectMode === 'fill' ? 'cover' : 'contain'}
+          contentFit={aspectMode === 'stretch' ? 'fill' : aspectMode === 'fill' ? 'cover' : 'contain'}
           nativeControls={false}
           allowsPictureInPicture
         />
@@ -1025,22 +1025,22 @@ const styles = StyleSheet.create({
     gap: 22,
   },
   seekCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   bottomConsole: {
-    width: '100%',
-    maxWidth: 520,
+    width: '84%',
+    maxWidth: 500,
     alignSelf: 'center',
     borderRadius: 18,
     paddingVertical: 10,

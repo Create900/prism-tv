@@ -85,7 +85,7 @@ public final class PrismVlcView: ExpoView {
   public override func layoutSubviews() {
     super.layoutSubviews()
     drawableView.frame = bounds
-    if aspectRatioMode == "fill" {
+    if aspectRatioMode == "fill" || aspectRatioMode == "stretch" {
       applyAspectRatio()
     }
   }
@@ -197,8 +197,19 @@ public final class PrismVlcView: ExpoView {
       if let ptr = ("4:3" as NSString).utf8String {
         p.videoAspectRatio = UnsafeMutablePointer(mutating: ptr)
       }
+    case "stretch":
+      p.videoCropGeometry = nil
+      p.scaleFactor = 0
+      let w = Int(bounds.width.rounded())
+      let h = Int(bounds.height.rounded())
+      if w > 0 && h > 0, let ptr = ("\(w):\(h)" as NSString).utf8String {
+        p.videoAspectRatio = UnsafeMutablePointer(mutating: ptr)
+      } else {
+        p.videoAspectRatio = nil
+      }
     case "fill":
       p.videoAspectRatio = nil
+      p.scaleFactor = 0
       let w = Int(bounds.width.rounded())
       let h = Int(bounds.height.rounded())
       if w > 0 && h > 0, let ptr = ("\(w):\(h)" as NSString).utf8String {
@@ -207,6 +218,7 @@ public final class PrismVlcView: ExpoView {
         p.videoCropGeometry = nil
       }
     default:
+      p.scaleFactor = 0
       p.videoAspectRatio = nil
       p.videoCropGeometry = nil
     }

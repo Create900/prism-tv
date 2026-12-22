@@ -2,6 +2,7 @@ export type ProviderType = 'xtream' | 'm3u' | 'stalker';
 export type ContentKind = 'live' | 'movie' | 'series';
 export type PlaybackEngine = 'AVPlayer' | 'VLCKit';
 export type SmoothMotionMode = 'off' | 'cinema120' | 'smooth60';
+export type AspectRatioMode = 'stretch' | 'contain' | 'fill' | '16:9';
 export type UiAnimationMode = 'off' | 'subtle' | 'dynamic';
 export type LiveStreamFormat = 'ts' | 'm3u8';
 

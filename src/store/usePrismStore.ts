@@ -1,6 +1,7 @@
 import { AccessibilityInfo, Platform } from 'react-native';
 import { create } from 'zustand';
 import {
+  AspectRatioMode,
   DownloadItem,
   LiveStreamFormat,
   PlaybackEngine,
@@ -46,6 +47,7 @@ interface PrismStore {
   // Motion / 60 FPS & Network Preferences
   yadif2xEnabled: boolean;
   smoothMotionMode: SmoothMotionMode;
+  aspectRatioMode: AspectRatioMode;
   networkCachingMs: number;
   liveFormat: LiveStreamFormat;
   userAgent: string;
@@ -70,6 +72,7 @@ interface PrismStore {
   setSubtitleDelayMs: (ms: number) => void;
   toggleYadif2x: () => void;
   setSmoothMotionMode: (mode: SmoothMotionMode) => void;
+  setAspectRatioMode: (mode: AspectRatioMode) => void;
   setNetworkCachingMs: (ms: number) => void;
   setUiAnimationMode: (mode: UiAnimationMode) => void;
   setLiveFormat: (fmt: LiveStreamFormat) => void;
@@ -113,6 +116,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
 
   yadif2xEnabled: false,
   smoothMotionMode: 'smooth60',
+  aspectRatioMode: 'contain',
   networkCachingMs: 4000,
   liveFormat: 'ts',
   userAgent: 'VLC/3.0.20 LibVLC',
@@ -123,7 +127,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   hydrate: async () => {
     try {
       await recoverInterruptedDownloads();
-      const [profiles, favs, dls, savedActiveId, yadif, motion, cachingStr, uiAnim, fmt, ua, osKey, reduceTrans] =
+      const [profiles, favs, dls, savedActiveId, yadif, motion, aspectStr, cachingStr, uiAnim, fmt, ua, osKey, reduceTrans] =
         await Promise.all([
           listProfiles(),
           listFavoriteIds(),
@@ -131,6 +135,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
           getPref('activeProfileId', ''),
           getPref('yadif2xEnabled', '0'),
           getPref('smoothMotionMode', 'smooth60'),
+          getPref('aspectRatioMode', 'contain'),
           getPref('networkCachingMs', '4000'),
           getPref('uiAnimationMode', 'subtle'),
           getPref('liveFormat', 'ts'),
@@ -163,6 +168,10 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
         downloads: dls,
         yadif2xEnabled: yadif === '1',
         smoothMotionMode: (motion as SmoothMotionMode) || 'smooth60',
+        aspectRatioMode:
+          aspectStr === 'stretch' || aspectStr === 'contain' || aspectStr === 'fill' || aspectStr === '16:9'
+            ? aspectStr
+            : 'contain',
         networkCachingMs: Number(cachingStr) || 4000,
         uiAnimationMode: resolvedUiAnim,
         liveFormat: (fmt as LiveStreamFormat) || 'ts',
@@ -232,6 +241,11 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   setSmoothMotionMode: (mode) => {
     set({ smoothMotionMode: mode });
     setPref('smoothMotionMode', mode).catch(() => {});
+  },
+
+  setAspectRatioMode: (mode) => {
+    set({ aspectRatioMode: mode });
+    setPref('aspectRatioMode', mode).catch(() => {});
   },
 
   setNetworkCachingMs: (ms) => {
