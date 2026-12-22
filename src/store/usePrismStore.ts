@@ -1,3 +1,4 @@
+import { AccessibilityInfo } from 'react-native';
 import { create } from 'zustand';
 import {
   DownloadItem,
@@ -48,6 +49,9 @@ interface PrismStore {
   userAgent: string;
   openSubtitlesApiKey: string;
 
+  // Accessibility / Liquid Glass
+  reduceTransparency: boolean;
+
   // Actions
   hydrate: () => Promise<void>;
   refreshProfiles: () => Promise<void>;
@@ -80,6 +84,8 @@ interface PrismStore {
   setMultiviewAudioIdx: (idx: number) => void;
 }
 
+let reduceTransparencySubscribed = false;
+
 export const usePrismStore = create<PrismStore>((set, get) => ({
   isHydrated: false,
   profiles: [],
@@ -105,11 +111,12 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   liveFormat: 'ts',
   userAgent: 'VLC/3.0.20 LibVLC',
   openSubtitlesApiKey: '',
+  reduceTransparency: false,
 
   hydrate: async () => {
     try {
       await recoverInterruptedDownloads();
-      const [profiles, favs, dls, savedActiveId, yadif, motion, fmt, ua, osKey] =
+      const [profiles, favs, dls, savedActiveId, yadif, motion, fmt, ua, osKey, reduceTrans] =
         await Promise.all([
           listProfiles(),
           listFavoriteIds(),
@@ -120,7 +127,15 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
           getPref('liveFormat', 'ts'),
           getPref('userAgent', 'VLC/3.0.20 LibVLC'),
           getPref('openSubtitlesApiKey', ''),
+          AccessibilityInfo.isReduceTransparencyEnabled().catch(() => false),
         ]);
+
+      if (!reduceTransparencySubscribed) {
+        reduceTransparencySubscribed = true;
+        AccessibilityInfo.addEventListener('reduceTransparencyChanged', (val) => {
+          set({ reduceTransparency: val });
+        });
+      }
 
       const resolvedActive =
         savedActiveId && profiles.some((p) => p.id === savedActiveId)
@@ -137,6 +152,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
         liveFormat: (fmt as LiveStreamFormat) || 'ts',
         userAgent: ua || 'VLC/3.0.20 LibVLC',
         openSubtitlesApiKey: osKey || '',
+        reduceTransparency: reduceTrans,
         isHydrated: true,
       });
     } catch {

@@ -14,12 +14,13 @@ import {
 import { useEventListener } from 'expo';
 import { useKeepAwake } from 'expo-keep-awake';
 import { VideoAirPlayButton, VideoView, useVideoPlayer } from 'expo-video';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { PrismVlcView, PrismVlcViewRef, VlcTrack } from '../modules/prism-vlc';
-import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { LiquidGlassContainer, LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { usePrismStore } from '@/store/usePrismStore';
 import { getFallbackEngine } from '@/services/streamRouter';
 import { saveWatchProgress } from '@/db/database';
@@ -531,8 +532,18 @@ export default function PlayerScreen() {
           ]}
           pointerEvents="box-none"
         >
+          <LinearGradient
+            colors={['rgba(0,0,0,0.62)', 'rgba(0,0,0,0)']}
+            style={styles.topScrim}
+            pointerEvents="none"
+          />
+          <LinearGradient
+            colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.72)']}
+            style={styles.bottomScrim}
+            pointerEvents="none"
+          />
           <View style={styles.topRow}>
-            <View style={styles.topLeft}>
+            <LiquidGlassContainer spacing={8} style={styles.topLeft}>
               <Pressable onPress={() => router.back()} accessibilityLabel="Oynatıcıyı kapat">
                 <LiquidGlassSurface style={styles.orbBtn} interactive>
                   <Ionicons name="chevron-down" size={20} color="#FFFFFF" />
@@ -546,9 +557,9 @@ export default function PlayerScreen() {
                   </Pressable>
                 </View>
               </LiquidGlassSurface>
-            </View>
+            </LiquidGlassContainer>
 
-            <View style={styles.topRight}>
+            <LiquidGlassContainer spacing={6} style={styles.topRight}>
               {Platform.OS === 'ios' ? (
                 <LiquidGlassSurface style={styles.orbBtn} interactive>
                   <VideoAirPlayButton
@@ -564,7 +575,11 @@ export default function PlayerScreen() {
                 </LiquidGlassSurface>
               </Pressable>
               <Pressable onPress={toggleYadif2x}>
-                <LiquidGlassSurface style={[styles.fpsPill, yadif2xEnabled && styles.fpsPillOn]} interactive>
+                <LiquidGlassSurface
+                  style={styles.fpsPill}
+                  tintColor={yadif2xEnabled ? 'rgba(48,209,88,0.32)' : undefined}
+                  interactive
+                >
                   <Text style={styles.fpsText}>{yadif2xEnabled ? '60 FPS' : 'Doğal'}</Text>
                 </LiquidGlassSurface>
               </Pressable>
@@ -581,7 +596,7 @@ export default function PlayerScreen() {
                   </LiquidGlassSurface>
                 </Pressable>
               ) : null}
-            </View>
+            </LiquidGlassContainer>
           </View>
 
           <LiquidGlassSurface style={styles.bottomCapsule}>
@@ -659,9 +674,10 @@ export default function PlayerScreen() {
       ) : null}
 
       {zappingOpen ? (
-        <LiquidGlassSurface
+        <View
           style={[
             styles.drawer,
+            styles.drawerBackdrop,
             {
               top: insets.top + 58,
               bottom: Math.max(insets.bottom, 18),
@@ -686,13 +702,14 @@ export default function PlayerScreen() {
               </Pressable>
             ))}
           </ScrollView>
-        </LiquidGlassSurface>
+        </View>
       ) : null}
 
       {subPanelOpen ? (
-        <LiquidGlassSurface
+        <View
           style={[
             styles.drawer,
+            styles.drawerBackdrop,
             {
               width: 290,
               top: insets.top + 58,
@@ -768,7 +785,7 @@ export default function PlayerScreen() {
               ))
             )}
           </ScrollView>
-        </LiquidGlassSurface>
+        </View>
       ) : null}
     </View>
   );
@@ -780,6 +797,8 @@ const styles = StyleSheet.create({
   emptyBackText: { color: '#000000', fontSize: 14, fontWeight: '700' },
   bufferOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
   hudOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'space-between' },
+  topScrim: { position: 'absolute', top: 0, left: 0, right: 0, height: 120 },
+  bottomScrim: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 180 },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   topLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -791,7 +810,6 @@ const styles = StyleSheet.create({
   engineChip: { backgroundColor: 'rgba(255,255,255,0.18)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
   engineChipText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
   fpsPill: { height: 40, paddingHorizontal: 10, borderRadius: 20, justifyContent: 'center' },
-  fpsPillOn: { backgroundColor: 'rgba(48,209,88,0.28)' },
   fpsText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' },
   bottomCapsule: { borderRadius: 26, paddingHorizontal: 10, paddingVertical: 9, gap: 8 },
   seekSection: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
@@ -809,6 +827,11 @@ const styles = StyleSheet.create({
   lockedPill: { borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9 },
   rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   drawer: { position: 'absolute', width: 250, borderRadius: 24, padding: 12 },
+  drawerBackdrop: {
+    backgroundColor: 'rgba(14, 16, 24, 0.92)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
   drawerHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.14)', marginBottom: 8 },
   drawerTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
   secLbl: { color: 'rgba(255,255,255,0.48)', fontSize: 11, fontWeight: '700', marginTop: 10, marginBottom: 4 },

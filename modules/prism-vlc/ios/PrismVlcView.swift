@@ -8,7 +8,7 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
   private static let snapshotQueue = DispatchQueue(label: "com.karab.prismtv.vlc.snapshot", qos: .utility)
 
   private let drawableView = UIView()
-  private var player: VLCMediaPlayer?
+  private nonisolated(unsafe) var player: VLCMediaPlayer?
 
   private var currentUrl: String = ""
   private var pendingSourceUrl: String = ""
@@ -48,7 +48,14 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
-    stopPlayer()
+    if let p = player {
+      player = nil
+      p.delegate = nil
+      p.drawable = nil
+      PrismVlcView.stopQueue.async {
+        p.stop()
+      }
+    }
   }
 
   public override func layoutSubviews() {
@@ -200,7 +207,7 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
     p.time = VLCTime(int: Int32(clampedMs))
   }
 
-  func takeSnapshot(to path: String, completion: @escaping (Bool) -> Void) {
+  func takeSnapshot(to path: String, completion: @escaping @Sendable (Bool) -> Void) {
     guard let p = player, !path.isEmpty else {
       completion(false)
       return
@@ -212,8 +219,9 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
     p.saveVideoSnapshot(at: path, withWidth: 640, andHeight: 360)
 
     PrismVlcView.snapshotQueue.async {
+      let fm = FileManager()
       for _ in 0..<16 {
-        if let attrs = try? fileManager.attributesOfItem(atPath: path),
+        if let attrs = try? fm.attributesOfItem(atPath: path),
            let size = attrs[.size] as? NSNumber,
            size.intValue > 0 {
           DispatchQueue.main.async { completion(true) }

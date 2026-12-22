@@ -26,10 +26,8 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install Dependencies & Align Expo SDK 54
-        run: |
-          npm install --legacy-peer-deps
-          npx expo install --fix
+      - name: Install Dependencies (Deterministic)
+        run: npm ci --legacy-peer-deps
 
       - name: Run TypeScript Check
         run: npx tsc --noEmit
@@ -58,7 +56,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_IDENTITY="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=YES \
             archive
 
       - name: Package PrismTV-unsigned.ipa

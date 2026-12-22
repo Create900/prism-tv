@@ -5,7 +5,7 @@ import { Image } from 'expo-image';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { LiquidGlassSurface } from './LiquidGlassSurface';
+import { LiquidGlassContainer, LiquidGlassSurface } from './LiquidGlassSurface';
 import { usePrismStore } from '@/store/usePrismStore';
 
 const TABS = [
@@ -67,7 +67,7 @@ export function SpatialSplitDock() {
         </LiquidGlassSurface>
       ) : null}
 
-      <View style={styles.splitRow}>
+      <LiquidGlassContainer spacing={10} style={styles.splitRow}>
         <LiquidGlassSurface style={styles.mainCapsule} interactive>
           <View style={styles.tabsGrid}>
             {TABS.map((t) => {
@@ -107,7 +107,7 @@ export function SpatialSplitDock() {
             </View>
           </LiquidGlassSurface>
         </Pressable>
-      </View>
+      </LiquidGlassContainer>
     </View>
   );
 }

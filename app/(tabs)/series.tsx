@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
 import { getCategoriesByKind, getStreamsPage } from '@/db/database';
 import { Category, StreamItem } from '@/types/iptv';
@@ -121,6 +122,7 @@ export default function SeriesTabScreen() {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
+      <SpatialBackdrop />
       <View style={styles.header}>
         <Text style={styles.title}>Diziler</Text>
         <Pressable onPress={() => router.push('/settings')}>

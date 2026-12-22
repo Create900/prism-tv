@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Haptics from 'expo-haptics';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
 import { getCategoriesByKind, getStreamsPage } from '@/db/database';
 import { fetchXtreamShortEpg } from '@/providers/xtreamAdapter';
@@ -277,6 +278,7 @@ export default function LiveTabScreen() {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
+      <SpatialBackdrop />
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Canlı TV</Text>

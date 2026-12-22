@@ -26,8 +26,32 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         'PrismTV yerel ağdaki IPTV sunucularına ve medya akışlarına bağlanmak için yerel ağ izni kullanır.',
       NSFaceIDUsageDescription:
         'Gizli kategorilerin ve kilitli profillerin kilidini açmak için Face ID kullanılır.',
-      UIBackgroundModes: ['audio', 'fetch'],
+      UIBackgroundModes: ['audio'],
       CADisableMinimumFrameDurationOnPhone: true,
+      UIFileSharingEnabled: true,
+      LSSupportsOpeningDocumentsInPlace: true,
+      CFBundleDocumentTypes: [
+        {
+          CFBundleTypeName: 'M3U Playlist',
+          LSHandlerRank: 'Alternate',
+          LSItemContentTypes: ['public.m3u-playlist'],
+        },
+        {
+          CFBundleTypeName: 'PrismTV Backup',
+          LSHandlerRank: 'Owner',
+          LSItemContentTypes: ['com.karab.prismtv.backup'],
+        },
+      ],
+      UTExportedTypeDeclarations: [
+        {
+          UTTypeIdentifier: 'com.karab.prismtv.backup',
+          UTTypeDescription: 'PrismTV Backup Archive',
+          UTTypeConformsTo: ['public.json', 'public.data'],
+          UTTypeTagSpecification: {
+            'public.filename-extension': ['prismbackup'],
+          },
+        },
+      ],
     },
   },
   plugins: [
