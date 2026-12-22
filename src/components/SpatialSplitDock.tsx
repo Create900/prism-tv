@@ -32,12 +32,12 @@ export function SpatialSplitDock() {
   const setIsPlaying = usePrismStore((s) => s.setIsPlaying);
   const setNowPlaying = usePrismStore((s) => s.setNowPlaying);
 
-  const bottomOffset = Math.max(insets.bottom, 12);
+  const bottomOffset = Math.max(insets.bottom, 10);
 
   return (
     <View style={[styles.dockHost, { bottom: bottomOffset }]} pointerEvents="box-none">
       {nowPlaying ? (
-        <LiquidGlassSurface style={styles.miniPlayer} interactive>
+        <LiquidGlassSurface style={styles.miniPlayer} tintColor="rgba(22, 22, 24, 0.88)" interactive>
           <View style={styles.miniRow}>
             <PrismPressable
               style={styles.miniMain}
@@ -76,7 +76,7 @@ export function SpatialSplitDock() {
               }}
               accessibilityLabel={isPlaying ? 'Duraklat' : 'Oynat'}
             >
-              <Ionicons name={isPlaying ? 'pause' : 'play'} size={16} color="#000000" />
+              <Ionicons name={isPlaying ? 'pause' : 'play'} size={15} color="#000000" />
             </PrismPressable>
 
             <PrismPressable
@@ -87,38 +87,41 @@ export function SpatialSplitDock() {
               }}
               accessibilityLabel="Mini oynatıcıyı kapat"
             >
-              <Ionicons name="close" size={16} color={PRISM_COLORS.textSecondary} />
+              <Ionicons name="close" size={15} color={PRISM_COLORS.textSecondary} />
             </PrismPressable>
           </View>
         </LiquidGlassSurface>
       ) : null}
 
       <LiquidGlassContainer spacing={10} style={styles.splitRow}>
-        <LiquidGlassSurface style={styles.dockCapsule} interactive>
+        <LiquidGlassSurface
+          style={styles.tabBarCapsule}
+          tintColor="rgba(22, 22, 24, 0.86)"
+          interactive
+        >
           <View style={styles.tabsRow}>
             {TABS.map((t) => {
               const active =
                 t.href === '/' ? pathname === '/' || pathname === '/index' : pathname === t.href;
+              const color = active ? '#FFFFFF' : 'rgba(255, 255, 255, 0.45)';
               return (
                 <PrismPressable
                   key={t.href}
-                  style={[styles.tabPill, active && styles.tabPillActive]}
+                  style={[styles.tabItem, active && styles.tabItemActive]}
                   onPress={() => {
                     Haptics.selectionAsync().catch(() => {});
                     router.navigate(t.href);
                   }}
                   accessibilityLabel={t.label}
+                  accessibilityState={{ selected: active }}
                 >
-                  <Ionicons
-                    name={active ? t.activeIcon : t.icon}
-                    size={19}
-                    color={active ? '#000000' : PRISM_COLORS.iconInactive}
-                  />
-                  {active ? (
-                    <Text style={styles.tabLabelActive} numberOfLines={1}>
-                      {t.label}
-                    </Text>
-                  ) : null}
+                  <Ionicons name={active ? t.activeIcon : t.icon} size={20} color={color} />
+                  <Text
+                    style={[styles.tabLabel, { color, fontWeight: active ? '600' : '500' }]}
+                    numberOfLines={1}
+                  >
+                    {t.label}
+                  </Text>
                 </PrismPressable>
               );
             })}
@@ -131,8 +134,13 @@ export function SpatialSplitDock() {
             router.push('/search');
           }}
           accessibilityLabel="Ara"
+          style={styles.searchBtnWrap}
         >
-          <LiquidGlassSurface style={styles.searchOrb} interactive>
+          <LiquidGlassSurface
+            style={styles.searchOrb}
+            tintColor="rgba(22, 22, 24, 0.86)"
+            interactive
+          >
             <View style={styles.searchOrbInner}>
               <Ionicons name="search" size={20} color="#FFFFFF" />
             </View>
@@ -152,7 +160,7 @@ const styles = StyleSheet.create({
     zIndex: 40,
   },
   miniPlayer: {
-    height: 56,
+    height: 54,
     borderRadius: 16,
     justifyContent: 'center',
   },
@@ -169,8 +177,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   miniThumb: {
-    width: 44,
-    height: 34,
+    width: 42,
+    height: 32,
     borderRadius: 8,
     backgroundColor: PRISM_COLORS.bentoElevated,
   },
@@ -189,21 +197,21 @@ const styles = StyleSheet.create({
   },
   miniSub: {
     color: PRISM_COLORS.textMuted,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '400',
   },
   miniControlBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   miniCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -213,10 +221,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  dockCapsule: {
+  tabBarCapsule: {
     flex: 1,
-    height: 56,
-    borderRadius: 28,
+    height: 54,
+    borderRadius: 27,
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
@@ -224,38 +232,41 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 4,
-  },
-  tabPill: {
     height: 44,
-    minWidth: 48,
-    paddingHorizontal: 14,
+  },
+  tabItem: {
+    flex: 1,
+    height: 44,
     borderRadius: 22,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 2,
+    paddingHorizontal: 2,
   },
-  tabPillActive: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 14,
+  tabItemActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
   },
-  tabLabelActive: {
-    color: '#000000',
-    fontSize: 13,
-    fontWeight: '600',
+  tabLabel: {
+    fontSize: 10,
+    lineHeight: 12,
+    letterSpacing: 0.1,
+    textAlign: 'center',
+  },
+  searchBtnWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
   },
   searchOrb: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   searchOrbInner: {
-    width: 56,
-    height: 56,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },

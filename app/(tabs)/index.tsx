@@ -2,6 +2,7 @@
 import {
   ActivityIndicator,
   Alert,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -37,8 +38,40 @@ function getRemainingLabel(progress?: number): string {
   return `${remMin} dk`;
 }
 
+function EpgProgressRing({ progress }: { progress: number }) {
+  const pct = Math.max(0.05, Math.min(1, progress));
+  const deg = Math.round(pct * 360);
+  const rightDeg = Math.min(deg, 180);
+  const leftDeg = Math.max(0, deg - 180);
+
+  return (
+    <View style={styles.ringWrap}>
+      <View style={styles.ringTrack} />
+      <View style={styles.ringHalfRight}>
+        <View
+          style={[
+            styles.ringArcRight,
+            { transform: [{ rotate: `${rightDeg - 180}deg` }] },
+          ]}
+        />
+      </View>
+      {leftDeg > 0 ? (
+        <View style={styles.ringHalfLeft}>
+          <View
+            style={[
+              styles.ringArcLeft,
+              { transform: [{ rotate: `${leftDeg - 180}deg` }] },
+            ]}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 interface ChannelRowProps {
   item: StreamItem;
+  index: number;
   isFav: boolean;
   epg?: ShortEpgInfo;
   viewMode: 'list' | 'grid';
@@ -48,6 +81,7 @@ interface ChannelRowProps {
 
 const ChannelRow = React.memo(function ChannelRow({
   item,
+  index,
   isFav,
   epg,
   viewMode,
@@ -56,88 +90,103 @@ const ChannelRow = React.memo(function ChannelRow({
 }: ChannelRowProps) {
   const abbr = item.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'TV';
   const quality = extractQualityLabel(item.name) || item.specs?.[0] || null;
-  const epgTitle = epg?.nowTitle || item.epgNow || 'Canlı yayın';
+  const epgTitle = epg?.nowTitle || item.epgNow || 'Canlı yayın akışı';
   const progress = epg?.progress ?? item.epgProgress ?? 0.45;
+  const chNum = String(index + 1).padStart(2, '0');
 
   if (viewMode === 'grid') {
+    const colIndex = index % 3;
     return (
-      <PrismPressable style={styles.gridTile} onPress={() => onPress(item)}>
-        <View style={styles.gridTop}>
+      <View
+        style={[
+          styles.gridCellWrap,
+          colIndex === 0 && styles.gridColLeft,
+          colIndex === 1 && styles.gridColMid,
+          colIndex === 2 && styles.gridColRight,
+        ]}
+      >
+        <PrismPressable style={styles.gridTile} onPress={() => onPress(item)}>
+          <View style={styles.gridTopRow}>
+            <Text style={styles.gridNum}>{chNum}</Text>
+            <PrismPressable
+              style={styles.gridStarBtn}
+              onPress={() => onToggleFavorite(item.id)}
+              accessibilityLabel={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
+            >
+              <Ionicons
+                name={isFav ? 'star' : 'star-outline'}
+                size={13}
+                color={isFav ? '#FFFFFF' : PRISM_COLORS.textMuted}
+              />
+            </PrismPressable>
+          </View>
+
           <View style={styles.gridLogoBox}>
             {item.logoUrl ? (
-              <Image source={{ uri: item.logoUrl }} style={styles.logoImg} contentFit="cover" />
+              <Image source={{ uri: item.logoUrl }} style={styles.logoImg} contentFit="contain" />
             ) : (
               <Text style={styles.logoAbbr}>{abbr}</Text>
             )}
           </View>
-          <PrismPressable
-            style={styles.starBtn}
-            onPress={() => onToggleFavorite(item.id)}
-            accessibilityLabel={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
-          >
-            <Ionicons
-              name={isFav ? 'star' : 'star-outline'}
-              size={16}
-              color={isFav ? '#FFFFFF' : PRISM_COLORS.textMuted}
-            />
-          </PrismPressable>
-        </View>
 
-        <View style={styles.gridMeta}>
           <Text style={styles.gridTitle} numberOfLines={1}>
             {item.name}
           </Text>
-          <Text style={styles.gridSub} numberOfLines={1}>
-            {epgTitle}
-          </Text>
-        </View>
 
-        <View style={styles.epgTrack}>
-          <View style={[styles.epgFill, { width: `${Math.round(progress * 100)}%` }]} />
-        </View>
-      </PrismPressable>
+          <View style={styles.gridProgressTrack}>
+            <View style={[styles.gridProgressFill, { width: `${Math.round(progress * 100)}%` }]} />
+          </View>
+        </PrismPressable>
+      </View>
     );
   }
 
   return (
-    <PrismPressable style={styles.listRow} onPress={() => onPress(item)}>
-      <View style={styles.listLogoBox}>
+    <PrismPressable style={styles.epgRow} onPress={() => onPress(item)}>
+      <Text style={styles.epgIndex}>{chNum}</Text>
+
+      <View style={styles.epgLogoBox}>
         {item.logoUrl ? (
-          <Image source={{ uri: item.logoUrl }} style={styles.logoImg} contentFit="cover" />
+          <Image source={{ uri: item.logoUrl }} style={styles.logoImg} contentFit="contain" />
         ) : (
           <Text style={styles.logoAbbr}>{abbr}</Text>
         )}
       </View>
 
-      <View style={styles.listCenter}>
-        <View style={styles.listTitleRow}>
-          <Text style={styles.listTitle} numberOfLines={1}>
+      <View style={styles.epgCenter}>
+        <View style={styles.epgTitleRow}>
+          <Text style={styles.epgChannelName} numberOfLines={1}>
             {item.name}
           </Text>
-          {quality ? <Text style={styles.qualityText}>{quality}</Text> : null}
+          {quality ? (
+            <View style={styles.qualityBadge}>
+              <Text style={styles.qualityText}>{quality}</Text>
+            </View>
+          ) : null}
         </View>
-        <Text style={styles.listEpgNow} numberOfLines={1}>
+        <Text style={styles.epgProgramNow} numberOfLines={1}>
           {epgTitle}
         </Text>
-        <View style={styles.epgMetaRow}>
-          <View style={styles.epgTrackFlex}>
-            <View style={[styles.epgFill, { width: `${Math.round(progress * 100)}%` }]} />
-          </View>
-          <Text style={styles.epgRemText}>{getRemainingLabel(progress)}</Text>
-        </View>
       </View>
 
-      <PrismPressable
-        style={styles.starBtn}
-        onPress={() => onToggleFavorite(item.id)}
-        accessibilityLabel={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
-      >
-        <Ionicons
-          name={isFav ? 'star' : 'star-outline'}
-          size={17}
-          color={isFav ? '#FFFFFF' : PRISM_COLORS.textMuted}
-        />
-      </PrismPressable>
+      <View style={styles.epgRight}>
+        <View style={styles.epgTimeCol}>
+          <EpgProgressRing progress={progress} />
+          <Text style={styles.epgRemText}>{getRemainingLabel(progress)}</Text>
+        </View>
+
+        <PrismPressable
+          style={styles.starBtn}
+          onPress={() => onToggleFavorite(item.id)}
+          accessibilityLabel={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
+        >
+          <Ionicons
+            name={isFav ? 'star' : 'star-outline'}
+            size={16}
+            color={isFav ? '#FFFFFF' : PRISM_COLORS.textMuted}
+          />
+        </PrismPressable>
+      </View>
     </PrismPressable>
   );
 });
@@ -262,7 +311,7 @@ export default function LiveTvScreen() {
   useEffect(() => {
     if (!activeProfile || activeProfile.type !== 'xtream' || channels.length === 0) return;
     let cancelled = false;
-    const targets = channels.slice(0, 10).filter((c) => c.remoteId && !epgMap[c.id]);
+    const targets = channels.slice(0, 12).filter((c) => c.remoteId && !epgMap[c.id]);
     if (targets.length === 0) return;
 
     (async () => {
@@ -280,11 +329,6 @@ export default function LiveTvScreen() {
     };
   }, [activeProfile, channels, epgMap]);
 
-  const heroChannel = useMemo(() => {
-    if (nowPlaying && nowPlaying.kind === 'live') return nowPlaying;
-    return channels[0] ?? null;
-  }, [nowPlaying, channels]);
-
   const handleOpenChannel = useCallback(
     (item: StreamItem) => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -301,121 +345,151 @@ export default function LiveTvScreen() {
     router.push('/multiview');
   }, [channels, router, setMultiviewIds]);
 
-  const activeCategoryLabel =
-    selectedCat === 'favs'
-      ? 'Favoriler'
-      : selectedCatObj?.name ?? 'Tüm kanallar';
+  const quickStripChannels = useMemo(() => {
+    const favChannels = channels.filter((c) => favorites.includes(c.id));
+    if (favChannels.length > 0) return favChannels.slice(0, 14);
+    return channels.slice(0, 12);
+  }, [channels, favorites]);
 
-  const heroEpg = heroChannel ? epgMap[heroChannel.id] : undefined;
-  const heroProgress = heroEpg?.progress ?? heroChannel?.epgProgress ?? 0.58;
+  const quickCats = useMemo(() => cats.slice(0, 6), [cats]);
 
   const listHeader = (
-    <View style={styles.headerBlock}>
-      <View style={[styles.topBar, { paddingTop: insets.top + 12 }]}>
-        <PrismPressable style={styles.profilePill} onPress={() => router.push('/settings')}>
-          <View style={styles.profileDot} />
-          <Text style={styles.profileName} numberOfLines={1}>
-            {activeProfile?.name || 'PrismTV'}
-          </Text>
-          <Ionicons name="chevron-down" size={14} color={PRISM_COLORS.textMuted} />
-        </PrismPressable>
+    <View style={[styles.headerBlock, { paddingTop: insets.top + 10 }]}>
+      {/* Compact Broadcast Status Header */}
+      <View style={styles.topStatusRow}>
+        <View style={styles.titleCluster}>
+          <Text style={styles.pageTitle}>Canlı TV</Text>
+          <View style={styles.liveBadge}>
+            <View style={styles.liveDot} />
+            <Text style={styles.liveBadgeText}>
+              {activeProfile?.name || 'PrismTV'} · {channels.length} kanal
+            </Text>
+          </View>
+        </View>
 
-        <View style={styles.topRight}>
+        <View style={styles.topActions}>
           <PrismPressable
             style={styles.iconPill}
-            onPress={() => setViewMode((m) => (m === 'list' ? 'grid' : 'list'))}
-            accessibilityLabel="Görünümü değiştir"
+            onPress={handleOpenMultiview}
+            accessibilityLabel="4'lü ekran"
+          >
+            <Ionicons name="apps-outline" size={17} color="#FFFFFF" />
+          </PrismPressable>
+
+          <PrismPressable
+            style={styles.iconPill}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              setViewMode((m) => (m === 'list' ? 'grid' : 'list'));
+            }}
+            accessibilityLabel={viewMode === 'list' ? '3lü logo ızgarası' : 'EPG liste görünümü'}
           >
             <Ionicons
               name={viewMode === 'list' ? 'grid-outline' : 'list-outline'}
-              size={18}
+              size={17}
               color="#FFFFFF"
             />
           </PrismPressable>
+
           <PrismPressable
             style={styles.iconPill}
             onPress={() => router.push('/settings')}
             accessibilityLabel="Ayarlar"
           >
-            <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
+            <Ionicons name="settings-outline" size={17} color="#FFFFFF" />
           </PrismPressable>
         </View>
       </View>
 
-      <Text style={styles.pageTitle}>Canlı TV</Text>
+      {/* Quick Group Filter Bar */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterBar}
+      >
+        <PrismPressable
+          style={[styles.filterChip, selectedCat === 'all' && styles.filterChipActive]}
+          onPress={() => setSelectedCat('all')}
+        >
+          <Text style={[styles.filterChipText, selectedCat === 'all' && styles.filterChipTextActive]}>
+            Tümü
+          </Text>
+        </PrismPressable>
 
-      {heroChannel ? (
-        <View style={styles.heroCard}>
-          <View style={styles.heroTopRow}>
-            <View style={styles.liveIndicator}>
-              <View style={styles.liveDot} />
-              <Text style={styles.liveText}>Şimdi yayında</Text>
-            </View>
-            <Text style={styles.heroSpecs}>
-              {(heroChannel.specs && heroChannel.specs.join(' · ')) || '4K · 50 FPS'}
-            </Text>
-          </View>
+        <PrismPressable
+          style={[styles.filterChip, selectedCat === 'favs' && styles.filterChipActive]}
+          onPress={() => setSelectedCat('favs')}
+        >
+          <Text style={[styles.filterChipText, selectedCat === 'favs' && styles.filterChipTextActive]}>
+            Favoriler ({favorites.length})
+          </Text>
+        </PrismPressable>
 
-          <View style={styles.heroMainRow}>
-            <View style={styles.heroLogoBox}>
-              {heroChannel.logoUrl ? (
-                <Image
-                  source={{ uri: heroChannel.logoUrl }}
-                  style={styles.logoImg}
-                  contentFit="cover"
-                />
-              ) : (
-                <Text style={styles.heroLogoAbbr}>
-                  {heroChannel.name.slice(0, 3).toUpperCase()}
-                </Text>
-              )}
-            </View>
-            <View style={styles.heroMeta}>
-              <Text style={styles.heroChannelName} numberOfLines={1}>
-                {heroChannel.name}
-              </Text>
-              <Text style={styles.heroProgramNow} numberOfLines={1}>
-                {heroEpg?.nowTitle || heroChannel.epgNow || 'Canlı yayın'}
-              </Text>
-              <Text style={styles.heroProgramNext} numberOfLines={1}>
-                Sonraki: {heroEpg?.nextTitle || heroChannel.epgNext || 'Sürekli akış'}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.heroEpgBarWrap}>
-            <View style={styles.heroEpgTrack}>
-              <View
-                style={[styles.heroEpgFill, { width: `${Math.round(heroProgress * 100)}%` }]}
-              />
-            </View>
-            <Text style={styles.heroEpgPct}>%{Math.round(heroProgress * 100)}</Text>
-          </View>
-
-          <View style={styles.heroActions}>
+        {quickCats.map((c) => {
+          const active = selectedCat === c.id;
+          return (
             <PrismPressable
-              style={styles.heroPrimaryBtn}
-              onPress={() => handleOpenChannel(heroChannel)}
+              key={c.id}
+              style={[styles.filterChip, active && styles.filterChipActive]}
+              onPress={() => setSelectedCat(c.id)}
             >
-              <Ionicons name="play" size={16} color="#000000" />
-              <Text style={styles.heroPrimaryBtnText}>İzle</Text>
+              <Text style={[styles.filterChipText, active && styles.filterChipTextActive]} numberOfLines={1}>
+                {c.name}
+              </Text>
             </PrismPressable>
+          );
+        })}
 
-            <PrismPressable style={styles.heroSecondaryBtn} onPress={handleOpenMultiview}>
-              <Ionicons name="apps-outline" size={16} color="#FFFFFF" />
-              <Text style={styles.heroSecondaryBtnText}>4'lü ekran</Text>
-            </PrismPressable>
-          </View>
+        <PrismPressable style={styles.filterMoreChip} onPress={() => setDrawerOpen(true)}>
+          <Ionicons name="options-outline" size={14} color="#FFFFFF" />
+          <Text style={styles.filterChipText}>Gruplar</Text>
+        </PrismPressable>
+      </ScrollView>
+
+      {/* Favorite / Quick-Access Channel Icon Strip */}
+      {quickStripChannels.length > 0 ? (
+        <View style={styles.stripSection}>
+          <Text style={styles.stripLabel}>
+            {favorites.some((id) => channels.some((c) => c.id === id))
+              ? 'Favori Kanallar'
+              : 'Hızlı Erişim'}
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.stripScroll}
+          >
+            {quickStripChannels.map((ch) => {
+              const abbr = ch.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'TV';
+              const isPlayingNow = nowPlaying?.id === ch.id;
+              return (
+                <PrismPressable
+                  key={`strip_${ch.id}`}
+                  style={styles.stripItem}
+                  onPress={() => handleOpenChannel(ch)}
+                >
+                  <View style={[styles.stripLogoRing, isPlayingNow && styles.stripLogoRingActive]}>
+                    <View style={styles.stripLogoBox}>
+                      {ch.logoUrl ? (
+                        <Image source={{ uri: ch.logoUrl }} style={styles.stripLogoImg} contentFit="contain" />
+                      ) : (
+                        <Text style={styles.stripLogoAbbr}>{abbr}</Text>
+                      )}
+                    </View>
+                  </View>
+                  <Text style={styles.stripName} numberOfLines={1}>
+                    {ch.name}
+                  </Text>
+                </PrismPressable>
+              );
+            })}
+          </ScrollView>
         </View>
       ) : null}
 
-      <View style={styles.drawerBar}>
-        <PrismPressable style={styles.categoryTrigger} onPress={() => setDrawerOpen(true)}>
-          <Text style={styles.categoryTriggerLabel}>{activeCategoryLabel}</Text>
-          <Ionicons name="chevron-down" size={14} color={PRISM_COLORS.textMuted} />
-        </PrismPressable>
-
-        <Text style={styles.channelCount}>{channels.length} kanal</Text>
+      <View style={styles.epgSectionHeader}>
+        <Text style={styles.stripLabel}>Yayın Rehberi</Text>
+        <Text style={styles.epgModeLabel}>{viewMode === 'list' ? 'EPG Liste' : '3x3 Izgara'}</Text>
       </View>
     </View>
   );
@@ -425,23 +499,21 @@ export default function LiveTvScreen() {
       <SpatialBackdrop />
 
       {isLocked && selectedCatObj ? (
-        <View style={styles.flex}>
+        <View style={styles.flexOne}>
           {listHeader}
           <View style={styles.lockedCard}>
-            <Ionicons name="lock-closed-outline" size={28} color={PRISM_COLORS.textSecondary} />
-            <Text style={styles.lockedTitle}>{selectedCatObj.name} kilitli</Text>
-            <PrismPressable
-              style={styles.heroPrimaryBtn}
-              onPress={() => handleUnlock(selectedCatObj.id)}
-            >
-              <Text style={styles.heroPrimaryBtnText}>Face ID ile aç</Text>
+            <Ionicons name="lock-closed" size={26} color="#FFFFFF" />
+            <Text style={styles.lockedTitle}>{selectedCatObj.name}</Text>
+            <Text style={styles.lockedSub}>Bu kategori Face ID korumalıdır.</Text>
+            <PrismPressable style={styles.unlockBtn} onPress={() => handleUnlock(selectedCatObj.id)}>
+              <Text style={styles.unlockBtnText}>Kilidi aç</Text>
             </PrismPressable>
           </View>
         </View>
       ) : loading ? (
-        <View style={styles.flex}>
+        <View style={styles.flexOne}>
           {listHeader}
-          <View style={styles.centerBox}>
+          <View style={styles.center}>
             <ActivityIndicator color="#FFFFFF" size="large" />
           </View>
         </View>
@@ -449,12 +521,28 @@ export default function LiveTvScreen() {
         <FlashList
           key={viewMode}
           data={channels}
-          numColumns={viewMode === 'grid' ? 2 : 1}
+          numColumns={viewMode === 'grid' ? 3 : 1}
           keyExtractor={(item) => item.id}
           ListHeaderComponent={listHeader}
-          renderItem={({ item }) => (
+          contentContainerStyle={{
+            paddingBottom: (nowPlaying ? 154 : 92) + insets.bottom,
+          }}
+          onEndReached={() => {
+            if (hasMore && !loadingMore) loadPage(false);
+          }}
+          onEndReachedThreshold={0.45}
+          ListFooterComponent={
+            loadingMore ? <ActivityIndicator color="#FFFFFF" style={{ marginVertical: 20 }} /> : null
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyText}>Bu grupta kanal bulunamadı.</Text>
+            </View>
+          }
+          renderItem={({ item, index }) => (
             <ChannelRow
               item={item}
+              index={index}
               isFav={favorites.includes(item.id)}
               epg={epgMap[item.id]}
               viewMode={viewMode}
@@ -462,34 +550,30 @@ export default function LiveTvScreen() {
               onToggleFavorite={toggleFavorite}
             />
           )}
-          contentContainerStyle={{
-            paddingHorizontal: 16,
-            paddingBottom: (nowPlaying ? 168 : 104) + insets.bottom,
-          }}
-          onEndReached={() => {
-            if (!loadingMore && hasMore) loadPage(false);
-          }}
-          onEndReachedThreshold={0.4}
-          ListFooterComponent={
-            loadingMore ? (
-              <ActivityIndicator color="#FFFFFF" style={{ marginVertical: 16 }} />
-            ) : null
-          }
         />
       )}
 
       <BentoBottomSheet
         visible={drawerOpen}
-        title="Canlı TV kategorileri"
+        onClose={() => setDrawerOpen(false)}
+        title="Canlı TV Grupları"
         categories={cats}
-        selectedId={selectedCat === 'all' ? null : selectedCat}
+        selectedId={selectedCat === 'all' || selectedCat === 'favs' ? null : selectedCat}
         favoritesOnly={selectedCat === 'favs'}
         favoritesCount={favorites.length}
         unlockedIds={unlockedCategoryIds}
-        onSelectAll={() => setSelectedCat('all')}
-        onSelectFavorites={() => setSelectedCat('favs')}
-        onSelectCategory={(cat) => setSelectedCat(cat.id)}
-        onClose={() => setDrawerOpen(false)}
+        onSelectAll={() => {
+          setSelectedCat('all');
+          setDrawerOpen(false);
+        }}
+        onSelectFavorites={() => {
+          setSelectedCat('favs');
+          setDrawerOpen(false);
+        }}
+        onSelectCategory={(cat) => {
+          setSelectedCat(cat.id);
+          setDrawerOpen(false);
+        }}
       />
     </View>
   );
@@ -497,61 +581,28 @@ export default function LiveTvScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: PRISM_COLORS.oledBlack },
-  flex: { flex: 1 },
-  headerBlock: { gap: 16, marginBottom: 8 },
-  topBar: {
+  flexOne: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  headerBlock: { paddingBottom: 4 },
+  topStatusRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    gap: 10,
   },
-  profilePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    height: 36,
-    maxWidth: '64%',
-  },
-  profileDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: PRISM_COLORS.emeraldOk,
-  },
-  profileName: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  topRight: { flexDirection: 'row', gap: 8 },
-  iconPill: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  titleCluster: {
+    flex: 1,
+    gap: 3,
   },
   pageTitle: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 32,
-    fontWeight: '600',
-    letterSpacing: -0.5,
+    color: '#FFFFFF',
+    fontSize: 30,
+    fontWeight: '700',
+    letterSpacing: -0.6,
   },
-  heroCard: {
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderRadius: 16,
-    padding: 16,
-    gap: 12,
-  },
-  heroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  liveIndicator: {
+  liveBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -560,268 +611,350 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: PRISM_COLORS.liveRed,
+    backgroundColor: PRISM_COLORS.emeraldOk,
   },
-  liveText: {
+  liveBadgeText: {
     color: PRISM_COLORS.textSecondary,
     fontSize: 12,
     fontWeight: '500',
   },
-  heroSpecs: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '400',
-    fontVariant: ['tabular-nums'],
-  },
-  heroMainRow: {
+  topActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
+  },
+  iconPill: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.bentoBorderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterBar: {
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+    gap: 8,
+  },
+  filterChip: {
+    height: 32,
+    paddingHorizontal: 13,
+    borderRadius: 16,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.bentoBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterChipActive: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  filterChipText: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  filterChipTextActive: {
+    color: '#000000',
+  },
+  filterMoreChip: {
+    height: 32,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  stripSection: {
+    marginBottom: 14,
+    gap: 8,
+  },
+  stripLabel: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+    paddingHorizontal: 16,
+  },
+  stripScroll: {
+    paddingHorizontal: 16,
     gap: 12,
   },
-  heroLogoBox: {
+  stripItem: {
     width: 60,
-    height: 60,
+    alignItems: 'center',
+    gap: 5,
+  },
+  stripLogoRing: {
+    width: 56,
+    height: 56,
+    borderRadius: 16,
+    padding: 2,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: PRISM_COLORS.bentoBase,
+  },
+  stripLogoRingActive: {
+    borderColor: '#FFFFFF',
+  },
+  stripLogoBox: {
+    flex: 1,
     borderRadius: 12,
     backgroundColor: PRISM_COLORS.bentoElevated,
-    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  heroLogoAbbr: {
-    color: PRISM_COLORS.textSecondary,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  heroMeta: { flex: 1, gap: 2 },
-  heroChannelName: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  heroProgramNow: {
-    color: PRISM_COLORS.textSecondary,
-    fontSize: 14,
-    fontWeight: '400',
-  },
-  heroProgramNext: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 12,
-  },
-  heroEpgBarWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  heroEpgTrack: {
-    flex: 1,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     overflow: 'hidden',
+    padding: 4,
   },
-  heroEpgFill: {
+  stripLogoImg: {
+    width: '100%',
     height: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 2,
   },
-  heroEpgPct: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '400',
-    fontVariant: ['tabular-nums'],
-  },
-  heroActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 2,
-  },
-  heroPrimaryBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  heroPrimaryBtnText: {
-    color: '#000000',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  heroSecondaryBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  heroSecondaryBtnText: {
+  stripLogoAbbr: {
     color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: 12,
+    fontWeight: '700',
   },
-  drawerBar: {
+  stripName: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 11,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  epgSectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 4,
+    paddingRight: 16,
+    paddingBottom: 6,
   },
-  categoryTrigger: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    height: 36,
-  },
-  categoryTriggerLabel: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 14,
+  epgModeLabel: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 11,
     fontWeight: '500',
   },
-  channelCount: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 13,
-    fontWeight: '400',
-    fontVariant: ['tabular-nums'],
-  },
-  listRow: {
+  epgRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: PRISM_COLORS.bentoBorder,
   },
-  listLogoBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 10,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoImg: { width: '100%', height: '100%' },
-  logoAbbr: {
-    color: PRISM_COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  listCenter: { flex: 1, gap: 3 },
-  listTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  listTitle: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 15,
-    fontWeight: '500',
-    flex: 1,
-  },
-  qualityText: {
+  epgIndex: {
+    width: 24,
     color: PRISM_COLORS.textMuted,
     fontSize: 12,
-    fontWeight: '400',
-  },
-  listEpgNow: {
-    color: PRISM_COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '400',
-  },
-  epgMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 2,
-  },
-  epgTrackFlex: {
-    flex: 1,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    overflow: 'hidden',
-  },
-  epgTrack: {
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    overflow: 'hidden',
-  },
-  epgFill: {
-    height: '100%',
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
-  },
-  epgRemText: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: '400',
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
+    textAlign: 'center',
   },
-  starBtn: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gridTile: {
-    flex: 1,
-    margin: 6,
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderRadius: 14,
-    padding: 12,
-    gap: 10,
-  },
-  gridTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  gridLogoBox: {
+  epgLogoBox: {
     width: 44,
     height: 44,
     borderRadius: 10,
     backgroundColor: PRISM_COLORS.bentoElevated,
-    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.bentoBorder,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+    padding: 4,
   },
-  gridMeta: {
-    gap: 2,
+  logoImg: {
+    width: '100%',
+    height: '100%',
   },
-  gridTitle: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '500',
+  logoAbbr: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
-  gridSub: {
-    color: PRISM_COLORS.textMuted,
+  epgCenter: {
+    flex: 1,
+    gap: 3,
+  },
+  epgTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  epgChannelName: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  qualityBadge: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  qualityText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  epgProgramNow: {
+    color: PRISM_COLORS.textSecondary,
     fontSize: 12,
   },
-  lockedCard: {
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderRadius: 16,
-    margin: 16,
-    padding: 24,
+  epgRight: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
   },
-  lockedTitle: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '500',
+  epgTimeCol: {
+    alignItems: 'center',
+    gap: 2,
   },
-  centerBox: {
-    flex: 1,
+  ringWrap: {
+    width: 24,
+    height: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  ringTrack: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  ringHalfRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    width: 12,
+    height: 24,
+    overflow: 'hidden',
+  },
+  ringArcRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    borderLeftColor: 'transparent',
+    borderBottomColor: 'transparent',
+  },
+  ringHalfLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: 12,
+    height: 24,
+    overflow: 'hidden',
+  },
+  ringArcLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    borderRightColor: 'transparent',
+    borderTopColor: 'transparent',
+  },
+  epgRemText: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 10,
+    fontVariant: ['tabular-nums'],
+  },
+  starBtn: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gridCellWrap: {
+    flex: 1,
+    marginBottom: 10,
+  },
+  gridColLeft: { paddingLeft: 16, paddingRight: 4 },
+  gridColMid: { paddingHorizontal: 5 },
+  gridColRight: { paddingLeft: 4, paddingRight: 16 },
+  gridTile: {
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.bentoBorder,
+    padding: 10,
+    gap: 8,
+  },
+  gridTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  gridNum: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 10,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  gridStarBtn: {
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gridLogoBox: {
+    height: 46,
+    borderRadius: 8,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 6,
+  },
+  gridTitle: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  gridProgressTrack: {
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    overflow: 'hidden',
+  },
+  gridProgressFill: {
+    height: 2,
+    backgroundColor: '#FFFFFF',
+  },
+  lockedCard: {
+    margin: 16,
+    padding: 24,
+    borderRadius: 16,
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.bentoBorder,
+    alignItems: 'center',
+    gap: 10,
+  },
+  lockedTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '600' },
+  lockedSub: { color: PRISM_COLORS.textSecondary, fontSize: 14 },
+  unlockBtn: {
+    marginTop: 6,
+    height: 44,
+    paddingHorizontal: 22,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unlockBtnText: { color: '#000000', fontSize: 15, fontWeight: '600' },
+  emptyBox: { padding: 32, alignItems: 'center' },
+  emptyText: { color: PRISM_COLORS.textMuted, fontSize: 14 },
 });

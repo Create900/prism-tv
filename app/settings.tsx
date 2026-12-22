@@ -182,138 +182,126 @@ export default function SettingsScreen() {
         <ScrollView
           contentContainerStyle={[
             styles.content,
-            { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 40 },
+            { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 40 },
           ]}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.header}>
-            <PrismPressable style={styles.backOrb} onPress={() => router.back()}>
-              <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
+          {/* iOS Navigation Header */}
+          <View style={styles.navBar}>
+            <PrismPressable style={styles.backBtn} onPress={() => router.back()}>
+              <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
+              <Text style={styles.backLabel}>Geri</Text>
             </PrismPressable>
-            <Text style={styles.title}>Ayarlar</Text>
-            <PrismPressable
-              style={styles.addSourcePill}
-              onPress={() => router.push('/onboarding')}
-            >
-              <Ionicons name="add" size={16} color="#000000" />
-              <Text style={styles.addSourceText}>Kaynak</Text>
+            <PrismPressable style={styles.addBtn} onPress={() => router.push('/onboarding')}>
+              <Ionicons name="add" size={18} color="#FFFFFF" />
+              <Text style={styles.addBtnText}>Kaynak Ekle</Text>
             </PrismPressable>
           </View>
 
-          <View style={styles.sectionBlock}>
-            <Text style={styles.sectionHeader}>Hesap</Text>
-            <View style={styles.groupBox}>
-              <View style={styles.accountBody}>
-                <View style={styles.accountTop}>
-                  <View style={styles.statusRow}>
-                    <View style={styles.onlineDot} />
-                    <Text style={styles.statusText}>Çevrimiçi</Text>
-                  </View>
-                  <Text style={styles.typeTag}>
-                    {(activeProfile?.type || 'Xtream').toUpperCase()}
+          <Text style={styles.largeTitle}>Ayarlar</Text>
+
+          {/* 1. Apple ID Style Profile Card */}
+          <View style={styles.insetGroup}>
+            <View style={styles.profileHeaderRow}>
+              <View style={styles.avatarCircle}>
+                <Ionicons name="tv" size={22} color="#000000" />
+              </View>
+              <View style={styles.profileInfoCol}>
+                <View style={styles.profileNameRow}>
+                  <Text style={styles.profileName} numberOfLines={1}>
+                    {activeProfile?.name || 'Aktif Profil Yok'}
                   </Text>
-                </View>
-
-                <Text style={styles.accountName}>{activeProfile?.name || 'Aktif profil yok'}</Text>
-                <Text style={styles.accountStats} numberOfLines={1}>
-                  {activeProfile?.statsLabel || activeProfile?.serverUrl || 'Yeni kaynak ekleyin'}
-                </Text>
-
-                {profiles.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.profileSwitcher}
-                  >
-                    {profiles.map((p) => {
-                      const active = p.id === activeProfileId;
-                      return (
-                        <PrismPressable
-                          key={p.id}
-                          style={[styles.profileChip, active && styles.profileChipActive]}
-                          onPress={() => setActiveProfileId(p.id)}
-                          onLongPress={() => handleDeleteProfile(p.id, p.name)}
-                        >
-                          <Text
-                            style={[styles.profileChipText, active && styles.profileChipTextActive]}
-                          >
-                            {p.name}
-                          </Text>
-                        </PrismPressable>
-                      );
-                    })}
-                  </ScrollView>
-                ) : null}
-
-                <View style={styles.accountActions}>
-                  <PrismPressable
-                    style={styles.syncBtn}
-                    onPress={handleResync}
-                    disabled={syncing || !activeProfile}
-                  >
-                    {syncing ? (
-                      <ActivityIndicator size="small" color="#000000" />
-                    ) : (
-                      <Ionicons name="refresh" size={16} color="#000000" />
-                    )}
-                    <Text style={styles.syncBtnText}>
-                      {syncing ? syncMsg || 'Senkronize ediliyor...' : 'Kataloğu güncelle'}
+                  <View style={styles.typeBadge}>
+                    <Text style={styles.typeBadgeText}>
+                      {(activeProfile?.type || 'XTREAM').toUpperCase()}
                     </Text>
-                  </PrismPressable>
-
-                  {activeProfile ? (
-                    <PrismPressable
-                      style={styles.deleteBtn}
-                      onPress={() => handleDeleteProfile(activeProfile.id, activeProfile.name)}
-                    >
-                      <Ionicons name="trash-outline" size={17} color="#FF453A" />
-                    </PrismPressable>
-                  ) : null}
+                  </View>
                 </View>
+                <Text style={styles.profileSub} numberOfLines={1}>
+                  {activeProfile?.statsLabel || activeProfile?.serverUrl || 'Yeni IPTV kaynağı bağlayın'}
+                </Text>
               </View>
             </View>
-          </View>
 
-          <View style={styles.sectionBlock}>
-            <Text style={styles.sectionHeader}>Görünüm ve hareket</Text>
-            <View style={styles.groupBox}>
-              <View style={styles.groupInner}>
-                <Text style={styles.rowSub}>Arayüz geçiş yoğunluğu</Text>
-                <View style={styles.segmentedRow}>
-                  {UI_ANIMATION_OPTIONS.map((opt) => {
-                    const active = uiAnimationMode === opt.key;
+            {profiles.length > 0 ? (
+              <View style={[styles.insetRow, styles.rowBorder]}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.profileSwitchRow}
+                >
+                  {profiles.map((p) => {
+                    const active = p.id === activeProfileId;
                     return (
                       <PrismPressable
-                        key={opt.key}
-                        style={[styles.segBtn, active && styles.segBtnActive]}
-                        onPress={() => setUiAnimationMode(opt.key)}
+                        key={p.id}
+                        style={[styles.profileChip, active && styles.profileChipActive]}
+                        onPress={() => setActiveProfileId(p.id)}
+                        onLongPress={() => handleDeleteProfile(p.id, p.name)}
                       >
-                        <Text style={[styles.segText, active && styles.segTextActive]}>
-                          {opt.label}
+                        <Text
+                          style={[styles.profileChipText, active && styles.profileChipTextActive]}
+                        >
+                          {p.name}
                         </Text>
                       </PrismPressable>
                     );
                   })}
-                </View>
+                </ScrollView>
               </View>
-            </View>
+            ) : null}
+
+            <PrismPressable
+              style={[styles.actionRow, activeProfile ? styles.rowBorder : undefined]}
+              onPress={handleResync}
+              disabled={syncing || !activeProfile}
+            >
+              <View style={styles.rowLeft}>
+                <View style={[styles.iconBadge, { backgroundColor: '#FFFFFF' }]}>
+                  {syncing ? (
+                    <ActivityIndicator size="small" color="#000000" />
+                  ) : (
+                    <Ionicons name="refresh" size={15} color="#000000" />
+                  )}
+                </View>
+                <Text style={styles.rowTitle}>
+                  {syncing ? syncMsg || 'Senkronize ediliyor...' : 'Kataloğu Güncelle'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={PRISM_COLORS.textMuted} />
+            </PrismPressable>
+
+            {activeProfile ? (
+              <PrismPressable
+                style={styles.actionRow}
+                onPress={() => handleDeleteProfile(activeProfile.id, activeProfile.name)}
+              >
+                <View style={styles.rowLeft}>
+                  <View style={[styles.iconBadge, { backgroundColor: 'rgba(255, 69, 58, 0.16)' }]}>
+                    <Ionicons name="trash-outline" size={15} color="#FF453A" />
+                  </View>
+                  <Text style={[styles.rowTitle, { color: '#FF453A' }]}>Aktif Kaynağı Sil</Text>
+                </View>
+              </PrismPressable>
+            ) : null}
           </View>
 
+          {/* 2. Oynatma & 60 FPS Group */}
           <View style={styles.sectionBlock}>
-            <Text style={styles.sectionHeader}>Video oynatıcı</Text>
-            <View style={styles.groupBox}>
-              <View style={[styles.groupInner, styles.rowBorder]}>
-                <Text style={styles.rowTitle}>Kare hızı</Text>
-                <View style={styles.segmentedRow}>
+            <Text style={styles.sectionHeader}>OYNATMA & 60 FPS</Text>
+            <View style={styles.insetGroup}>
+              <View style={[styles.insetStackRow, styles.rowBorder]}>
+                <Text style={styles.rowTitle}>Kare Hızı Hedefi</Text>
+                <View style={styles.segmentedControl}>
                   {MOTION_OPTIONS.map((opt) => {
                     const active = smoothMotionMode === opt.key;
                     return (
                       <PrismPressable
                         key={opt.key}
-                        style={[styles.segBtn, active && styles.segBtnActive]}
+                        style={[styles.segOption, active && styles.segOptionActive]}
                         onPress={() => setSmoothMotionMode(opt.key)}
                       >
-                        <Text style={[styles.segText, active && styles.segTextActive]}>
+                        <Text style={[styles.segOptionText, active && styles.segOptionTextActive]}>
                           {opt.label}
                         </Text>
                       </PrismPressable>
@@ -323,9 +311,9 @@ export default function SettingsScreen() {
               </View>
 
               <View style={[styles.switchRow, styles.rowBorder]}>
-                <View style={{ flex: 1 }}>
+                <View style={styles.switchMeta}>
                   <Text style={styles.rowTitle}>Yadif 2x Deinterlace</Text>
-                  <Text style={styles.rowSub}>50i/60i yayınları 50/60 FPS olarak işler</Text>
+                  <Text style={styles.rowSub}>50i/60i yayınları akıcı 50/60 FPS işler</Text>
                 </View>
                 <Switch
                   value={yadif2xEnabled}
@@ -335,18 +323,18 @@ export default function SettingsScreen() {
                 />
               </View>
 
-              <View style={[styles.groupInner, styles.rowBorder]}>
-                <Text style={styles.rowTitle}>Canlı yayın formatı</Text>
-                <View style={styles.segmentedRow}>
+              <View style={[styles.insetStackRow, styles.rowBorder]}>
+                <Text style={styles.rowTitle}>Canlı Yayın Formatı</Text>
+                <View style={styles.segmentedControl}>
                   {(['ts', 'm3u8'] as const).map((fmt) => {
                     const active = liveFormat === fmt;
                     return (
                       <PrismPressable
                         key={fmt}
-                        style={[styles.segBtn, active && styles.segBtnActive]}
+                        style={[styles.segOption, active && styles.segOptionActive]}
                         onPress={() => setLiveFormat(fmt)}
                       >
-                        <Text style={[styles.segText, active && styles.segTextActive]}>
+                        <Text style={[styles.segOptionText, active && styles.segOptionTextActive]}>
                           {fmt === 'ts' ? 'MPEG-TS (.ts)' : 'HLS (.m3u8)'}
                         </Text>
                       </PrismPressable>
@@ -355,8 +343,8 @@ export default function SettingsScreen() {
                 </View>
               </View>
 
-              <View style={styles.groupInner}>
-                <Text style={styles.rowTitle}>User-Agent</Text>
+              <View style={styles.insetStackRow}>
+                <Text style={styles.rowTitle}>User-Agent Kimliği</Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -379,85 +367,113 @@ export default function SettingsScreen() {
             </View>
           </View>
 
-          {cats.length > 0 ? (
-            <View style={styles.sectionBlock}>
-              <Text style={styles.sectionHeader}>Gizlilik ve Face ID ({cats.length})</Text>
-              <View style={styles.groupBox}>
-                {cats.slice(0, 6).map((cat, idx, arr) => (
-                  <View
-                    key={cat.id}
-                    style={[styles.catRow, idx < arr.length - 1 && styles.rowBorder]}
-                  >
-                    <Text style={styles.catName} numberOfLines={1}>
-                      {cat.name}
-                    </Text>
-                    <View style={styles.catControls}>
+          {/* 3. Görünüm & Animasyon Group */}
+          <View style={styles.sectionBlock}>
+            <Text style={styles.sectionHeader}>GÖRÜNÜM & ANİMASYON</Text>
+            <View style={styles.insetGroup}>
+              <View style={styles.insetStackRow}>
+                <Text style={styles.rowTitle}>Arayüz Geçiş Yoğunluğu</Text>
+                <View style={styles.segmentedControl}>
+                  {UI_ANIMATION_OPTIONS.map((opt) => {
+                    const active = uiAnimationMode === opt.key;
+                    return (
                       <PrismPressable
-                        style={[styles.catBadgeBtn, cat.isLocked && styles.catBadgeBtnActive]}
-                        onPress={async () => {
-                          const next = !cat.isLocked;
-                          await updateCategoryFlags(cat.id, { isLocked: next });
-                          setCats((prev) =>
-                            prev.map((c) => (c.id === cat.id ? { ...c, isLocked: next } : c))
-                          );
-                          bumpCatalogVersion();
-                        }}
+                        key={opt.key}
+                        style={[styles.segOption, active && styles.segOptionActive]}
+                        onPress={() => setUiAnimationMode(opt.key)}
                       >
-                        <Ionicons
-                          name={cat.isLocked ? 'lock-closed' : 'lock-open-outline'}
-                          size={14}
-                          color={cat.isLocked ? '#000000' : PRISM_COLORS.textSecondary}
-                        />
+                        <Text style={[styles.segOptionText, active && styles.segOptionTextActive]}>
+                          {opt.label}
+                        </Text>
                       </PrismPressable>
-                      <PrismPressable
-                        style={[styles.catBadgeBtn, cat.isHidden && styles.catBadgeBtnActive]}
-                        onPress={async () => {
-                          const next = !cat.isHidden;
-                          await updateCategoryFlags(cat.id, { isHidden: next });
-                          setCats((prev) =>
-                            prev.map((c) => (c.id === cat.id ? { ...c, isHidden: next } : c))
-                          );
-                          bumpCatalogVersion();
-                        }}
-                      >
-                        <Ionicons
-                          name={cat.isHidden ? 'eye-off' : 'eye-outline'}
-                          size={14}
-                          color={cat.isHidden ? '#000000' : PRISM_COLORS.textSecondary}
-                        />
-                      </PrismPressable>
-                    </View>
-                  </View>
-                ))}
+                    );
+                  })}
+                </View>
               </View>
             </View>
-          ) : null}
+          </View>
 
+          {/* 4. Gizlilik & Yedekleme Group */}
           <View style={styles.sectionBlock}>
-            <Text style={styles.sectionHeader}>Yedekleme ve altyazı</Text>
-            <View style={styles.groupBox}>
-              <View style={styles.groupInner}>
-                <Text style={styles.rowSub}>
-                  {favorites.length} favori, profiller ve izleme geçmişi (.prismbackup)
-                </Text>
+            <Text style={styles.sectionHeader}>GİZLİLİK & YEDEKLEME</Text>
+            <View style={styles.insetGroup}>
+              {cats.slice(0, 5).map((cat) => (
+                <View key={cat.id} style={[styles.catRow, styles.rowBorder]}>
+                  <Text style={styles.catName} numberOfLines={1}>
+                    {cat.name}
+                  </Text>
+                  <View style={styles.catControls}>
+                    <PrismPressable
+                      style={[styles.catIconBtn, cat.isLocked && styles.catIconBtnActive]}
+                      onPress={async () => {
+                        const next = !cat.isLocked;
+                        await updateCategoryFlags(cat.id, { isLocked: next });
+                        setCats((prev) =>
+                          prev.map((c) => (c.id === cat.id ? { ...c, isLocked: next } : c))
+                        );
+                        bumpCatalogVersion();
+                      }}
+                    >
+                      <Ionicons
+                        name={cat.isLocked ? 'lock-closed' : 'lock-open-outline'}
+                        size={14}
+                        color={cat.isLocked ? '#000000' : PRISM_COLORS.textSecondary}
+                      />
+                    </PrismPressable>
+                    <PrismPressable
+                      style={[styles.catIconBtn, cat.isHidden && styles.catIconBtnActive]}
+                      onPress={async () => {
+                        const next = !cat.isHidden;
+                        await updateCategoryFlags(cat.id, { isHidden: next });
+                        setCats((prev) =>
+                          prev.map((c) => (c.id === cat.id ? { ...c, isHidden: next } : c))
+                        );
+                        bumpCatalogVersion();
+                      }}
+                    >
+                      <Ionicons
+                        name={cat.isHidden ? 'eye-off' : 'eye-outline'}
+                        size={14}
+                        color={cat.isHidden ? '#000000' : PRISM_COLORS.textSecondary}
+                      />
+                    </PrismPressable>
+                  </View>
+                </View>
+              ))}
+
+              <View style={[styles.insetStackRow, styles.rowBorder]}>
+                <Text style={styles.rowTitle}>OpenSubtitles API Anahtarı</Text>
                 <TextInput
                   value={openSubtitlesApiKey}
                   onChangeText={setOpenSubtitlesApiKey}
-                  placeholder="OpenSubtitles API anahtarı (isteğe bağlı)"
+                  placeholder="İsteğe bağlı API anahtarı girin"
                   placeholderTextColor={PRISM_COLORS.textMuted}
                   style={styles.input}
                 />
-                <View style={styles.backupRow}>
-                  <PrismPressable style={styles.backupPrimary} onPress={handleExportBackup}>
-                    <Ionicons name="share-outline" size={16} color="#000000" />
-                    <Text style={styles.backupPrimaryText}>Dışa aktar</Text>
-                  </PrismPressable>
-                  <PrismPressable style={styles.backupSecondary} onPress={handleImportBackup}>
-                    <Ionicons name="download-outline" size={16} color="#FFFFFF" />
-                    <Text style={styles.backupSecondaryText}>İçe aktar</Text>
-                  </PrismPressable>
-                </View>
               </View>
+
+              <PrismPressable style={[styles.actionRow, styles.rowBorder]} onPress={handleExportBackup}>
+                <View style={styles.rowLeft}>
+                  <View style={[styles.iconBadge, { backgroundColor: '#FFFFFF' }]}>
+                    <Ionicons name="share-outline" size={15} color="#000000" />
+                  </View>
+                  <View>
+                    <Text style={styles.rowTitle}>Yedeği Dışa Aktar</Text>
+                    <Text style={styles.rowSub}>{favorites.length} favori ve izleme geçmişi</Text>
+                  </View>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={PRISM_COLORS.textMuted} />
+              </PrismPressable>
+
+              <PrismPressable style={styles.actionRow} onPress={handleImportBackup}>
+                <View style={styles.rowLeft}>
+                  <View style={[styles.iconBadge, { backgroundColor: 'rgba(255, 255, 255, 0.14)' }]}>
+                    <Ionicons name="download-outline" size={15} color="#FFFFFF" />
+                  </View>
+                  <Text style={styles.rowTitle}>Yedekten Geri Yükle (.prismbackup)</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={PRISM_COLORS.textMuted} />
+              </PrismPressable>
             </View>
           </View>
         </ScrollView>
@@ -468,200 +484,216 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: PRISM_COLORS.oledBlack },
-  content: { paddingHorizontal: 16, gap: 24 },
-  header: {
+  content: { paddingHorizontal: 16, gap: 22 },
+  navBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
   },
-  backOrb: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  backBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 2,
+    paddingVertical: 4,
   },
-  title: {
-    flex: 1,
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 28,
-    fontWeight: '600',
-    letterSpacing: -0.4,
+  backLabel: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '500',
   },
-  addSourcePill: {
+  addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#FFFFFF',
     paddingHorizontal: 12,
-    height: 34,
-    borderRadius: 17,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: PRISM_COLORS.bentoElevated,
   },
-  addSourceText: {
-    color: '#000000',
+  addBtnText: {
+    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '600',
+  },
+  largeTitle: {
+    color: '#FFFFFF',
+    fontSize: 34,
+    fontWeight: '700',
+    letterSpacing: -0.7,
+    marginTop: -6,
   },
   sectionBlock: {
     gap: 8,
   },
   sectionHeader: {
-    color: PRISM_COLORS.textSecondary,
-    fontSize: 14,
-    fontWeight: '500',
-    paddingHorizontal: 4,
+    color: PRISM_COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+    paddingHorizontal: 12,
   },
-  groupBox: {
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderRadius: 14,
+  insetGroup: {
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderRadius: 12,
     overflow: 'hidden',
-  },
-  groupInner: {
-    padding: 14,
-    gap: 10,
   },
   rowBorder: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: PRISM_COLORS.bentoBorder,
+    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
   },
-  accountBody: {
-    padding: 16,
-    gap: 10,
-  },
-  accountTop: {
+  profileHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    padding: 14,
+    gap: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
   },
-  statusRow: {
+  avatarCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileInfoCol: {
+    flex: 1,
+    gap: 3,
+  },
+  profileNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-  },
-  onlineDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: PRISM_COLORS.emeraldOk,
-  },
-  statusText: {
-    color: PRISM_COLORS.emeraldOk,
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  typeTag: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  accountName: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  accountStats: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 13,
-  },
-  profileSwitcher: {
     gap: 8,
+  },
+  profileName: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  typeBadge: {
+    paddingHorizontal: 6,
     paddingVertical: 2,
+    borderRadius: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  typeBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  profileSub: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 12,
+  },
+  insetRow: {
+    paddingVertical: 10,
+  },
+  profileSwitchRow: {
+    paddingHorizontal: 14,
+    gap: 8,
   },
   profileChip: {
-    backgroundColor: PRISM_COLORS.bentoElevated,
+    height: 30,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   profileChipActive: {
     backgroundColor: '#FFFFFF',
   },
   profileChipText: {
     color: PRISM_COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '500',
+    fontSize: 12,
+    fontWeight: '600',
   },
   profileChipTextActive: {
     color: '#000000',
-    fontWeight: '600',
   },
-  accountActions: {
+  actionRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  rowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  iconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  insetStackRow: {
+    padding: 14,
     gap: 10,
-    marginTop: 4,
-  },
-  syncBtn: {
-    flex: 1,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  syncBtnText: {
-    color: '#000000',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  deleteBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 69, 58, 0.14)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentedRow: {
-    flexDirection: 'row',
-    gap: 4,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    padding: 3,
-    borderRadius: 10,
-  },
-  segBtn: {
-    flex: 1,
-    height: 34,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segBtnActive: {
-    backgroundColor: '#FFFFFF',
-  },
-  segText: {
-    color: PRISM_COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  segTextActive: {
-    color: '#000000',
-    fontWeight: '600',
   },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     gap: 12,
-    padding: 14,
+  },
+  switchMeta: {
+    flex: 1,
+    gap: 2,
   },
   rowTitle: {
-    color: PRISM_COLORS.textPrimary,
+    color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '500',
   },
   rowSub: {
     color: PRISM_COLORS.textMuted,
-    fontSize: 13,
+    fontSize: 12,
   },
-  uaScroll: { gap: 8 },
+  segmentedControl: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    borderRadius: 9,
+    padding: 2,
+    gap: 2,
+  },
+  segOption: {
+    flex: 1,
+    height: 30,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segOptionActive: {
+    backgroundColor: '#3A3A3C',
+  },
+  segOptionText: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  segOptionTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+  uaScroll: {
+    gap: 8,
+  },
   uaChip: {
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    height: 30,
+    paddingHorizontal: 11,
     borderRadius: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   uaChipActive: {
     backgroundColor: '#FFFFFF',
@@ -669,7 +701,7 @@ const styles = StyleSheet.create({
   uaText: {
     color: PRISM_COLORS.textSecondary,
     fontSize: 12,
-    fontWeight: '400',
+    fontWeight: '500',
   },
   uaTextActive: {
     color: '#000000',
@@ -680,67 +712,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
-    height: 48,
-  },
-  catName: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 15,
-    fontWeight: '400',
-    flex: 1,
-    marginRight: 10,
-  },
-  catControls: { flexDirection: 'row', gap: 8 },
-  catBadgeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  catBadgeBtnActive: {
-    backgroundColor: '#FFFFFF',
-  },
-  input: {
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    height: 42,
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 14,
-  },
-  backupRow: {
-    flexDirection: 'row',
+    paddingVertical: 11,
     gap: 10,
   },
-  backupPrimary: {
+  catName: {
     flex: 1,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  backupPrimaryText: {
-    color: '#000000',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  backupSecondary: {
-    flex: 1,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  backupSecondaryText: {
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '500',
+  },
+  catControls: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  catIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catIconBtnActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  input: {
+    height: 40,
+    borderRadius: 9,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    paddingHorizontal: 12,
+    color: '#FFFFFF',
+    fontSize: 14,
   },
 });

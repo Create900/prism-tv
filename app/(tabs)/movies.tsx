@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -24,15 +24,30 @@ import { PRISM_COLORS } from '@/theme/prismTheme';
 import { Category, StreamItem } from '@/types/iptv';
 
 const PAGE_SIZE = 90;
+type SortMode = 'default' | 'az' | 'rating' | 'year';
+const SORT_LABELS: Record<SortMode, string> = {
+  default: 'Varsayılan',
+  az: 'A-Z',
+  rating: 'Puan',
+  year: 'Yıl',
+};
 
 export default function MoviesTabScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { activeProfileId, catalogVersion, nowPlaying, favorites, unlockedCategoryIds, unlockCategory, setNowPlaying } =
-    usePrismStore();
+  const {
+    activeProfileId,
+    catalogVersion,
+    nowPlaying,
+    favorites,
+    unlockedCategoryIds,
+    unlockCategory,
+    setNowPlaying,
+  } = usePrismStore();
 
   const [cats, setCats] = useState<Category[]>([]);
   const [selectedCat, setSelectedCat] = useState('all');
+  const [sortMode, setSortMode] = useState<SortMode>('default');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [movies, setMovies] = useState<StreamItem[]>([]);
   const [resumeList, setResumeList] = useState<Array<StreamItem & { positionSec: number; durationSec: number }>>([]);
@@ -140,118 +155,142 @@ export default function MoviesTabScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProfileId, selectedCat, catalogVersion, isLocked]);
 
-  const featuredMovie = movies[0] ?? null;
-  const activeCatName = selectedCat === 'favs' ? 'Favoriler' : selectedCatObj?.name ?? 'Tüm filmler';
+  const sortedMovies = useMemo(() => {
+    if (sortMode === 'default') return movies;
+    const copy = [...movies];
+    if (sortMode === 'az') {
+      copy.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+    } else if (sortMode === 'rating') {
+      copy.sort((a, b) => parseFloat(b.rating || '0') - parseFloat(a.rating || '0'));
+    } else if (sortMode === 'year') {
+      copy.sort((a, b) => parseInt(b.year || '0', 10) - parseInt(a.year || '0', 10));
+    }
+    return copy;
+  }, [movies, sortMode]);
 
-  const heroMetaParts = [
-    featuredMovie?.year,
-    featuredMovie?.genre,
-    featuredMovie?.durationLabel,
-    featuredMovie?.rating ? `★ ${featuredMovie.rating}` : null,
-  ].filter(Boolean);
+  const resumeProgressMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    resumeList.forEach((r) => {
+      map[r.id] = r.durationSec > 0 ? Math.min(1, Math.max(0.05, r.positionSec / r.durationSec)) : 0.35;
+    });
+    return map;
+  }, [resumeList]);
+
+  const showcaseItems = useMemo(() => {
+    if (resumeList.length > 0) return resumeList.slice(0, 8);
+    return sortedMovies.slice(0, 8);
+  }, [resumeList, sortedMovies]);
+
+  const activeCatName = selectedCat === 'favs' ? 'Favoriler' : selectedCatObj?.name ?? 'Tüm Filmler';
+
+  const cycleSort = () => {
+    Haptics.selectionAsync().catch(() => {});
+    const order: SortMode[] = ['default', 'az', 'rating', 'year'];
+    const next = order[(order.indexOf(sortMode) + 1) % order.length];
+    setSortMode(next);
+  };
 
   const headerSection = (
-    <View style={styles.headerRoot}>
-      <View style={styles.heroBanner}>
-        {featuredMovie?.backdropUrl || featuredMovie?.logoUrl ? (
-          <Image
-            source={{ uri: featuredMovie.backdropUrl || featuredMovie.logoUrl }}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-          />
-        ) : (
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: PRISM_COLORS.bentoBase }]} />
-        )}
-        <LinearGradient
-          colors={['rgba(0,0,0,0.48)', 'rgba(0,0,0,0.12)', 'rgba(0,0,0,0.82)', '#000000']}
-          locations={[0, 0.35, 0.76, 1]}
-          style={StyleSheet.absoluteFill}
-        />
-
-        <View style={[styles.floatingTopBar, { paddingTop: insets.top + 12 }]}>
-          <PrismPressable style={styles.catFloatingPill} onPress={() => setDrawerOpen(true)}>
-            <Text style={styles.catFloatingText}>{activeCatName}</Text>
-            <Ionicons name="chevron-down" size={14} color={PRISM_COLORS.textSecondary} />
+    <View style={[styles.headerRoot, { paddingTop: insets.top + 10 }]}>
+      {/* iOS Large Title Bar */}
+      <View style={styles.largeTitleRow}>
+        <Text style={styles.largeTitle}>Filmler</Text>
+        <View style={styles.headerControls}>
+          <PrismPressable style={styles.catSelectorPill} onPress={() => setDrawerOpen(true)}>
+            <Text style={styles.catSelectorText} numberOfLines={1}>
+              {activeCatName}
+            </Text>
+            <Ionicons name="chevron-down" size={13} color={PRISM_COLORS.textSecondary} />
           </PrismPressable>
 
-          <PrismPressable style={styles.settingsOrb} onPress={() => router.push('/settings')}>
-            <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
+          <PrismPressable
+            style={styles.iconCircle}
+            onPress={cycleSort}
+            accessibilityLabel={`Sıralama: ${SORT_LABELS[sortMode]}`}
+          >
+            <Ionicons name="swap-vertical" size={17} color="#FFFFFF" />
+          </PrismPressable>
+
+          <PrismPressable
+            style={styles.iconCircle}
+            onPress={() => router.push('/settings')}
+            accessibilityLabel="Ayarlar"
+          >
+            <Ionicons name="settings-outline" size={17} color="#FFFFFF" />
           </PrismPressable>
         </View>
-
-        {featuredMovie ? (
-          <View style={styles.heroContent}>
-            <Text style={styles.heroTitle} numberOfLines={2}>
-              {featuredMovie.name}
-            </Text>
-            {heroMetaParts.length > 0 ? (
-              <Text style={styles.heroMetaLine} numberOfLines={1}>
-                {heroMetaParts.join(' · ')}
-              </Text>
-            ) : null}
-
-            <View style={styles.floatingActionBar}>
-              <PrismPressable
-                style={styles.playHeroBtn}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                  setNowPlaying(featuredMovie);
-                  router.push('/player');
-                }}
-              >
-                <Ionicons name="play" size={16} color="#000000" />
-                <Text style={styles.playHeroText}>İzle</Text>
-              </PrismPressable>
-
-              <PrismPressable
-                style={styles.detailHeroBtn}
-                onPress={() => router.push({ pathname: '/detail', params: { id: featuredMovie.id } })}
-              >
-                <Ionicons name="information-circle-outline" size={18} color="#FFFFFF" />
-                <Text style={styles.detailHeroText}>Detay</Text>
-              </PrismPressable>
-            </View>
-          </View>
-        ) : null}
       </View>
 
-      {resumeList.length > 0 ? (
-        <View style={styles.sectionBlock}>
-          <Text style={styles.sectionTitle}>İzlemeye devam et</Text>
+      {/* Peek-Carousel of Vertical Poster Showcase Cards */}
+      {showcaseItems.length > 0 ? (
+        <View style={styles.showcaseSection}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionLabel}>
+              {resumeList.length > 0 ? 'İzlemeye Devam Et' : 'Öne Çıkanlar'}
+            </Text>
+            {sortMode !== 'default' ? (
+              <Text style={styles.sortBadge}>{SORT_LABELS[sortMode]}</Text>
+            ) : null}
+          </View>
+
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.cinemaScroll}
+            decelerationRate="fast"
+            snapToInterval={212}
+            contentContainerStyle={styles.showcaseScroll}
           >
-            {resumeList.map((item) => {
-              const pct = item.durationSec > 0 ? Math.min(1, item.positionSec / item.durationSec) : 0.35;
+            {showcaseItems.map((item) => {
+              const posterUri = item.logoUrl || item.backdropUrl;
+              const pct = resumeProgressMap[item.id];
               return (
                 <PrismPressable
                   key={item.id}
-                  style={styles.cinemaCard}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                    setNowPlaying(item, { seekSec: item.positionSec });
-                    router.push('/player');
-                  }}
+                  style={styles.showcaseCard}
+                  onPress={() => router.push({ pathname: '/detail', params: { id: item.id } })}
                 >
-                  <Image
-                    source={{ uri: item.backdropUrl || item.logoUrl }}
-                    style={styles.cinemaStill}
-                    contentFit="cover"
-                  />
+                  {posterUri ? (
+                    <Image source={{ uri: posterUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                  ) : (
+                    <View style={[StyleSheet.absoluteFill, styles.posterFallback]}>
+                      <Ionicons name="film-outline" size={28} color={PRISM_COLORS.textMuted} />
+                    </View>
+                  )}
+
                   <LinearGradient
-                    colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.85)']}
+                    colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.45)', 'rgba(0,0,0,0.9)']}
+                    locations={[0.45, 0.72, 1]}
                     style={StyleSheet.absoluteFill}
                   />
-                  <View style={styles.cinemaMeta}>
-                    <Text style={styles.cinemaTitle} numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    <View style={styles.cinemaTrack}>
-                      <View style={[styles.cinemaFill, { width: `${Math.round(pct * 100)}%` }]} />
+
+                  <View style={styles.showcaseBottom}>
+                    <View style={styles.showcaseTextCol}>
+                      <Text style={styles.showcaseTitle} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.showcaseSub} numberOfLines={1}>
+                        {[item.year, item.genre].filter(Boolean).join(' · ') || 'Sinema'}
+                      </Text>
                     </View>
+
+                    <PrismPressable
+                      style={styles.showcasePlayBtn}
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                        setNowPlaying(item);
+                        router.push('/player');
+                      }}
+                      accessibilityLabel={`${item.name} oynat`}
+                    >
+                      <Ionicons name="play" size={14} color="#000000" />
+                    </PrismPressable>
                   </View>
+
+                  {pct ? (
+                    <View style={styles.showcaseProgressTrack}>
+                      <View style={[styles.showcaseProgressFill, { width: `${Math.round(pct * 100)}%` }]} />
+                    </View>
+                  ) : null}
                 </PrismPressable>
               );
             })}
@@ -259,9 +298,9 @@ export default function MoviesTabScreen() {
         </View>
       ) : null}
 
-      <View style={styles.galleryHeader}>
-        <Text style={styles.sectionTitle}>Filmler</Text>
-        <Text style={styles.galleryCount}>{movies.length}</Text>
+      <View style={styles.catalogHeaderRow}>
+        <Text style={styles.sectionLabel}>Kütüphane</Text>
+        <Text style={styles.countText}>{sortedMovies.length} film</Text>
       </View>
     </View>
   );
@@ -271,77 +310,112 @@ export default function MoviesTabScreen() {
       <SpatialBackdrop />
 
       {isLocked && selectedCatObj ? (
-        <View style={styles.flex}>
+        <View style={styles.lockedWrap}>
           {headerSection}
-          <View style={styles.lockedBox}>
-            <Ionicons name="lock-closed-outline" size={28} color={PRISM_COLORS.textSecondary} />
-            <Text style={styles.lockedTitle}>{selectedCatObj.name} kilitli</Text>
-            <PrismPressable style={styles.playHeroBtn} onPress={() => handleUnlock(selectedCatObj.id)}>
-              <Text style={styles.playHeroText}>Face ID ile aç</Text>
+          <View style={styles.lockedCard}>
+            <Ionicons name="lock-closed" size={26} color="#FFFFFF" />
+            <Text style={styles.lockedTitle}>{selectedCatObj.name}</Text>
+            <Text style={styles.lockedSub}>Bu kategori Face ID korumalıdır.</Text>
+            <PrismPressable style={styles.unlockBtn} onPress={() => handleUnlock(selectedCatObj.id)}>
+              <Text style={styles.unlockBtnText}>Kilidi aç</Text>
             </PrismPressable>
           </View>
         </View>
       ) : loading ? (
-        <View style={styles.flex}>
+        <View style={styles.flexOne}>
           {headerSection}
-          <ActivityIndicator color="#FFFFFF" size="large" style={{ marginTop: 32 }} />
+          <View style={styles.center}>
+            <ActivityIndicator color="#FFFFFF" size="large" />
+          </View>
         </View>
       ) : (
         <FlashList
-          data={movies}
-          numColumns={2}
+          data={sortedMovies}
+          numColumns={3}
           keyExtractor={(item) => item.id}
           ListHeaderComponent={headerSection}
-          renderItem={({ item }) => (
-            <PrismPressable
-              style={styles.posterItem}
-              onPress={() => router.push({ pathname: '/detail', params: { id: item.id } })}
-            >
-              <View style={styles.posterMedia}>
-                {item.backdropUrl || item.logoUrl ? (
-                  <Image
-                    source={{ uri: item.backdropUrl || item.logoUrl }}
-                    style={styles.posterImg}
-                    contentFit="cover"
-                  />
-                ) : (
-                  <View style={styles.posterEmpty}>
-                    <Ionicons name="film-outline" size={28} color={PRISM_COLORS.textMuted} />
-                  </View>
-                )}
-              </View>
-              <View style={styles.posterBody}>
+          contentContainerStyle={{
+            paddingBottom: (nowPlaying ? 154 : 92) + insets.bottom,
+          }}
+          onEndReached={() => {
+            if (hasMore && !loadingMore) loadPage(false);
+          }}
+          onEndReachedThreshold={0.45}
+          ListFooterComponent={
+            loadingMore ? <ActivityIndicator color="#FFFFFF" style={{ marginVertical: 20 }} /> : null
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyText}>Bu kategoride film bulunamadı.</Text>
+            </View>
+          }
+          renderItem={({ item, index }) => {
+            const posterUri = item.logoUrl || item.backdropUrl;
+            const pct = resumeProgressMap[item.id];
+            const colIndex = index % 3;
+            return (
+              <PrismPressable
+                style={[
+                  styles.posterCell,
+                  colIndex === 0 && styles.posterColLeft,
+                  colIndex === 1 && styles.posterColMid,
+                  colIndex === 2 && styles.posterColRight,
+                ]}
+                onPress={() => router.push({ pathname: '/detail', params: { id: item.id } })}
+              >
+                <View style={styles.posterFrame}>
+                  {posterUri ? (
+                    <Image source={{ uri: posterUri }} style={styles.posterImg} contentFit="cover" />
+                  ) : (
+                    <View style={styles.posterFallback}>
+                      <Ionicons name="film-outline" size={22} color={PRISM_COLORS.textMuted} />
+                    </View>
+                  )}
+
+                  {item.rating ? (
+                    <View style={styles.ratingTag}>
+                      <Text style={styles.ratingText}>{item.rating}</Text>
+                    </View>
+                  ) : null}
+
+                  {pct ? (
+                    <View style={styles.posterProgressTrack}>
+                      <View style={[styles.posterProgressFill, { width: `${Math.round(pct * 100)}%` }]} />
+                    </View>
+                  ) : null}
+                </View>
+
                 <Text style={styles.posterTitle} numberOfLines={1}>
                   {item.name}
                 </Text>
-                <Text style={styles.posterMeta} numberOfLines={1}>
-                  {[item.year, item.genre].filter(Boolean).join(' · ') || 'Film'}
-                </Text>
-              </View>
-            </PrismPressable>
-          )}
-          contentContainerStyle={{
-            paddingBottom: (nowPlaying ? 168 : 104) + insets.bottom,
+                {item.year ? <Text style={styles.posterYear}>{item.year}</Text> : null}
+              </PrismPressable>
+            );
           }}
-          onEndReached={() => {
-            if (!loadingMore && hasMore) loadPage(false);
-          }}
-          onEndReachedThreshold={0.4}
         />
       )}
 
       <BentoBottomSheet
         visible={drawerOpen}
-        title="Film kategorileri"
+        onClose={() => setDrawerOpen(false)}
+        title="Film Kategorileri"
         categories={cats}
-        selectedId={selectedCat === 'all' ? null : selectedCat}
+        selectedId={selectedCat === 'all' || selectedCat === 'favs' ? null : selectedCat}
         favoritesOnly={selectedCat === 'favs'}
         favoritesCount={favorites.length}
         unlockedIds={unlockedCategoryIds}
-        onSelectAll={() => setSelectedCat('all')}
-        onSelectFavorites={() => setSelectedCat('favs')}
-        onSelectCategory={(cat) => setSelectedCat(cat.id)}
-        onClose={() => setDrawerOpen(false)}
+        onSelectAll={() => {
+          setSelectedCat('all');
+          setDrawerOpen(false);
+        }}
+        onSelectFavorites={() => {
+          setSelectedCat('favs');
+          setDrawerOpen(false);
+        }}
+        onSelectCategory={(cat) => {
+          setSelectedCat(cat.id);
+          setDrawerOpen(false);
+        }}
       />
     </View>
   );
@@ -349,195 +423,237 @@ export default function MoviesTabScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: PRISM_COLORS.oledBlack },
-  flex: { flex: 1 },
-  headerRoot: { marginBottom: 8 },
-  heroBanner: {
-    height: 376,
-    justifyContent: 'space-between',
-  },
-  floatingTopBar: {
+  flexOne: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  headerRoot: { paddingBottom: 8 },
+  largeTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
+    paddingBottom: 14,
+    gap: 10,
   },
-  catFloatingPill: {
+  largeTitle: {
+    color: '#FFFFFF',
+    fontSize: 34,
+    fontWeight: '700',
+    letterSpacing: -0.7,
+  },
+  headerControls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(28, 28, 30, 0.72)',
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    height: 36,
-  },
-  catFloatingText: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  settingsOrb: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(28, 28, 30, 0.72)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 20,
     gap: 8,
   },
-  heroTitle: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 28,
-    fontWeight: '600',
-    letterSpacing: -0.4,
-  },
-  heroMetaLine: {
-    color: PRISM_COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '400',
-    fontVariant: ['tabular-nums'],
-  },
-  floatingActionBar: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 6,
-  },
-  playHeroBtn: {
-    flex: 1.4,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
+  catSelectorPill: {
+    maxWidth: 136,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 17,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.bentoBorderStrong,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    gap: 5,
   },
-  playHeroText: {
-    color: '#000000',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  detailHeroBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  detailHeroText: {
+  catSelectorText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  iconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.bentoBorderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  showcaseSection: {
+    marginBottom: 18,
+    gap: 10,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+  },
+  sectionLabel: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: -0.3,
+  },
+  sortBadge: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 12,
     fontWeight: '500',
   },
-  sectionBlock: {
-    marginTop: 20,
-    gap: 12,
-  },
-  sectionTitle: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 18,
-    fontWeight: '600',
-    paddingHorizontal: 16,
-  },
-  cinemaScroll: {
+  showcaseScroll: {
     paddingHorizontal: 16,
     gap: 12,
   },
-  cinemaCard: {
-    width: 240,
-    height: 135,
-    borderRadius: 12,
+  showcaseCard: {
+    width: 200,
+    height: 290,
+    borderRadius: 14,
     overflow: 'hidden',
     backgroundColor: PRISM_COLORS.bentoBase,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.bentoBorderStrong,
     justifyContent: 'flex-end',
   },
-  cinemaStill: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  cinemaMeta: {
+  showcaseBottom: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
     padding: 12,
-    gap: 6,
+    gap: 8,
   },
-  cinemaTitle: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 14,
+  showcaseTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  showcaseTitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  showcaseSub: {
+    color: 'rgba(255, 255, 255, 0.72)',
+    fontSize: 11,
     fontWeight: '500',
   },
-  cinemaTrack: {
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.24)',
-    overflow: 'hidden',
+  showcasePlayBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  cinemaFill: {
-    height: '100%',
+  showcaseProgressTrack: {
+    height: 2.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  showcaseProgressFill: {
+    height: 2.5,
     backgroundColor: '#FFFFFF',
   },
-  galleryHeader: {
+  catalogHeaderRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
-    marginTop: 24,
-    marginBottom: 4,
-    paddingRight: 16,
+    paddingHorizontal: 16,
+    paddingBottom: 6,
   },
-  galleryCount: {
+  countText: {
     color: PRISM_COLORS.textMuted,
-    fontSize: 13,
-    fontWeight: '400',
+    fontSize: 12,
+    fontWeight: '500',
     fontVariant: ['tabular-nums'],
   },
-  posterItem: {
+  posterCell: {
     flex: 1,
-    marginHorizontal: 8,
-    marginBottom: 16,
+    marginBottom: 14,
   },
-  posterMedia: {
+  posterColLeft: {
+    paddingLeft: 16,
+    paddingRight: 4,
+  },
+  posterColMid: {
+    paddingHorizontal: 6,
+  },
+  posterColRight: {
+    paddingLeft: 4,
+    paddingRight: 16,
+  },
+  posterFrame: {
     aspectRatio: 2 / 3,
-    borderRadius: 12,
+    borderRadius: 10,
     overflow: 'hidden',
     backgroundColor: PRISM_COLORS.bentoBase,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.bentoBorder,
   },
   posterImg: {
     width: '100%',
     height: '100%',
   },
-  posterEmpty: {
+  posterFallback: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: PRISM_COLORS.bentoElevated,
   },
-  posterBody: {
-    paddingTop: 8,
-    gap: 2,
+  ratingTag: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 5,
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
   },
-  posterTitle: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  posterMeta: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 12,
+  ratingText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  lockedBox: {
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderRadius: 16,
+  posterProgressTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+  },
+  posterProgressFill: {
+    height: 2.5,
+    backgroundColor: '#FFFFFF',
+  },
+  posterTitle: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 5,
+    letterSpacing: -0.1,
+  },
+  posterYear: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 10,
+    marginTop: 1,
+    fontVariant: ['tabular-nums'],
+  },
+  lockedWrap: { flex: 1 },
+  lockedCard: {
     margin: 16,
     padding: 24,
+    borderRadius: 16,
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.bentoBorder,
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
-  lockedTitle: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '500',
+  lockedTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '600' },
+  lockedSub: { color: PRISM_COLORS.textSecondary, fontSize: 14 },
+  unlockBtn: {
+    marginTop: 6,
+    height: 44,
+    paddingHorizontal: 22,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  unlockBtnText: { color: '#000000', fontSize: 15, fontWeight: '600' },
+  emptyBox: { padding: 32, alignItems: 'center' },
+  emptyText: { color: PRISM_COLORS.textMuted, fontSize: 14 },
 });
