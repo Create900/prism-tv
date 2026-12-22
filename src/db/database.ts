@@ -4,110 +4,249 @@ import {
   Category,
   ContentKind,
   DownloadItem,
+  LiveStreamFormat,
   Profile,
+  ProviderType,
   StreamItem,
   WatchProgress,
 } from '@/types/iptv';
 
+const SCHEMA_VERSION = 2;
+
+interface ProfileRow {
+  id: string;
+  name: string;
+  type: ProviderType;
+  server_url: string;
+  user_agent: string;
+  active: number;
+  last_synced_at: string | null;
+  stats_label: string | null;
+}
+
+interface CategoryRow {
+  id: string;
+  profile_id: string;
+  remote_id: string;
+  name: string;
+  kind: ContentKind;
+  is_hidden: number;
+  is_locked: number;
+  sort_order: number;
+  item_count?: number;
+}
+
+interface StreamRow {
+  id: string;
+  profile_id: string;
+  category_id: string;
+  kind: ContentKind;
+  name: string;
+  stream_url: string;
+  logo_url: string | null;
+  backdrop_url: string | null;
+  epg_channel_id: string | null;
+  epg_now: string | null;
+  container_ext: string | null;
+  rating: string | null;
+  year: string | null;
+  plot: string | null;
+  genre: string | null;
+  duration_label: string | null;
+  snapshot_uri: string | null;
+  remote_id: string | null;
+  catchup_days: number | null;
+}
+
+interface ContinueWatchingRow extends StreamRow {
+  position_sec: number;
+  duration_sec: number;
+}
+
+interface WatchProgressRow {
+  stream_id: string;
+  position_sec: number;
+  duration_sec: number;
+  updated_at: string;
+  completed: number;
+}
+
+interface DownloadRow {
+  id: string;
+  stream_id: string;
+  title: string;
+  subtitle: string;
+  remote_url: string;
+  local_uri: string;
+  backdrop_url: string | null;
+  progress: number;
+  size_label: string;
+  status: DownloadItem['status'];
+  resumable_data: string | null;
+}
+
 let dbInstance: SQLite.SQLiteDatabase | null = null;
+let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+
+export function normalizeTurkishForFts(text: string): string {
+  return text.replace(/[\u0130\u0131I]/g, 'i').toLowerCase();
+}
+
+function buildLockClause(unlockedIds?: Record<string, boolean>): {
+  clause: string;
+  params: SQLite.SQLiteBindValue[];
+} {
+  const unlockedKeys = Object.keys(unlockedIds || {}).filter((k) => unlockedIds?.[k]);
+  if (unlockedKeys.length === 0) {
+    return { clause: 'AND (c.is_locked IS NULL OR c.is_locked = 0)', params: [] };
+  }
+  const ph = unlockedKeys.map(() => '?').join(',');
+  return {
+    clause: `AND (c.is_locked IS NULL OR c.is_locked = 0 OR c.id IN (${ph}))`,
+    params: unlockedKeys,
+  };
+}
 
 export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (dbInstance) return dbInstance;
-  const db = await SQLite.openDatabaseAsync('prismtv.db');
-  await db.execAsync(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA synchronous = NORMAL;
-    PRAGMA temp_store = MEMORY;
+  if (dbPromise) return dbPromise;
 
-    CREATE TABLE IF NOT EXISTS app_prefs (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    );
+  dbPromise = (async () => {
+    const db = await SQLite.openDatabaseAsync('prismtv.db');
+    await db.execAsync(`
+      PRAGMA busy_timeout = 5000;
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA temp_store = MEMORY;
 
-    CREATE TABLE IF NOT EXISTS profiles (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      type TEXT NOT NULL,
-      server_url TEXT NOT NULL,
-      user_agent TEXT NOT NULL,
-      active INTEGER NOT NULL DEFAULT 1,
-      last_synced_at TEXT,
-      stats_label TEXT
-    );
+      CREATE TABLE IF NOT EXISTS app_prefs (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
 
-    CREATE TABLE IF NOT EXISTS categories (
-      id TEXT PRIMARY KEY,
-      profile_id TEXT NOT NULL,
-      remote_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      is_hidden INTEGER NOT NULL DEFAULT 0,
-      is_locked INTEGER NOT NULL DEFAULT 0,
-      sort_order INTEGER NOT NULL DEFAULT 0
-    );
+      CREATE TABLE IF NOT EXISTS profiles (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        server_url TEXT NOT NULL,
+        user_agent TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        last_synced_at TEXT,
+        stats_label TEXT
+      );
 
-    CREATE INDEX IF NOT EXISTS idx_cats_profile_kind ON categories(profile_id, kind, sort_order);
+      CREATE TABLE IF NOT EXISTS categories (
+        id TEXT PRIMARY KEY,
+        profile_id TEXT NOT NULL,
+        remote_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        is_hidden INTEGER NOT NULL DEFAULT 0,
+        is_locked INTEGER NOT NULL DEFAULT 0,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      );
 
-    CREATE TABLE IF NOT EXISTS streams (
-      id TEXT PRIMARY KEY,
-      profile_id TEXT NOT NULL,
-      category_id TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      name TEXT NOT NULL,
-      stream_url TEXT NOT NULL,
-      logo_url TEXT,
-      backdrop_url TEXT,
-      epg_channel_id TEXT,
-      epg_now TEXT,
-      container_ext TEXT,
-      rating TEXT,
-      year TEXT,
-      plot TEXT,
-      genre TEXT,
-      snapshot_uri TEXT,
-      remote_id TEXT,
-      catchup_days INTEGER DEFAULT 0
-    );
+      CREATE INDEX IF NOT EXISTS idx_cats_profile_kind ON categories(profile_id, kind, sort_order);
 
-    CREATE INDEX IF NOT EXISTS idx_streams_cat ON streams(profile_id, kind, category_id);
-    CREATE INDEX IF NOT EXISTS idx_streams_kind ON streams(profile_id, kind);
+      CREATE TABLE IF NOT EXISTS streams (
+        id TEXT PRIMARY KEY,
+        profile_id TEXT NOT NULL,
+        category_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        stream_url TEXT NOT NULL,
+        logo_url TEXT,
+        backdrop_url TEXT,
+        epg_channel_id TEXT,
+        epg_now TEXT,
+        container_ext TEXT,
+        rating TEXT,
+        year TEXT,
+        plot TEXT,
+        genre TEXT,
+        duration_label TEXT,
+        snapshot_uri TEXT,
+        remote_id TEXT,
+        catchup_days INTEGER DEFAULT 0
+      );
 
-    CREATE VIRTUAL TABLE IF NOT EXISTS streams_fts USING fts5(
-      id UNINDEXED,
-      name,
-      genre,
-      kind UNINDEXED
-    );
+      CREATE INDEX IF NOT EXISTS idx_streams_cat ON streams(profile_id, kind, category_id);
+      CREATE INDEX IF NOT EXISTS idx_streams_kind ON streams(profile_id, kind);
+      CREATE INDEX IF NOT EXISTS idx_streams_category_id ON streams(category_id);
 
-    CREATE TABLE IF NOT EXISTS watch_progress (
-      stream_id TEXT PRIMARY KEY,
-      position_sec REAL NOT NULL,
-      duration_sec REAL NOT NULL,
-      updated_at TEXT NOT NULL,
-      completed INTEGER NOT NULL DEFAULT 0
-    );
+      CREATE VIRTUAL TABLE IF NOT EXISTS streams_fts USING fts5(
+        id UNINDEXED,
+        name,
+        genre,
+        kind UNINDEXED
+      );
 
-    CREATE TABLE IF NOT EXISTS favorites (
-      stream_id TEXT PRIMARY KEY,
-      created_at TEXT NOT NULL
-    );
+      CREATE TABLE IF NOT EXISTS watch_progress (
+        stream_id TEXT PRIMARY KEY,
+        position_sec REAL NOT NULL,
+        duration_sec REAL NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed INTEGER NOT NULL DEFAULT 0
+      );
 
-    CREATE TABLE IF NOT EXISTS downloads (
-      id TEXT PRIMARY KEY,
-      stream_id TEXT NOT NULL,
-      title TEXT NOT NULL,
-      subtitle TEXT NOT NULL,
-      remote_url TEXT NOT NULL,
-      local_uri TEXT NOT NULL,
-      backdrop_url TEXT,
-      progress REAL NOT NULL DEFAULT 0,
-      size_label TEXT NOT NULL,
-      status TEXT NOT NULL,
-      resumable_data TEXT
-    );
-  `);
-  dbInstance = db;
-  return db;
+      CREATE TABLE IF NOT EXISTS favorites (
+        stream_id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS downloads (
+        id TEXT PRIMARY KEY,
+        stream_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        subtitle TEXT NOT NULL,
+        remote_url TEXT NOT NULL,
+        local_uri TEXT NOT NULL,
+        backdrop_url TEXT,
+        progress REAL NOT NULL DEFAULT 0,
+        size_label TEXT NOT NULL,
+        status TEXT NOT NULL,
+        resumable_data TEXT
+      );
+    `);
+
+    const versionRow = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+    const currentVersion = versionRow?.user_version ?? 0;
+
+    if (currentVersion < 1) {
+      const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(streams)');
+      if (!cols.some((col) => col.name === 'duration_label')) {
+        await db.execAsync('ALTER TABLE streams ADD COLUMN duration_label TEXT;');
+      }
+      await db.execAsync('CREATE INDEX IF NOT EXISTS idx_streams_category_id ON streams(category_id);');
+    }
+
+    if (currentVersion < 2) {
+      await db.withTransactionAsync(async () => {
+        await db.runAsync('DELETE FROM streams_fts');
+        await db.runAsync(
+          `INSERT INTO streams_fts (id, name, genre, kind)
+           SELECT
+             id,
+             REPLACE(REPLACE(REPLACE(COALESCE(name, ''), 'İ', 'i'), 'ı', 'i'), 'I', 'i'),
+             REPLACE(REPLACE(REPLACE(COALESCE(genre, ''), 'İ', 'i'), 'ı', 'i'), 'I', 'i'),
+             kind
+           FROM streams`
+        );
+      });
+    }
+
+    if (currentVersion < SCHEMA_VERSION) {
+      await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
+    }
+
+    dbInstance = db;
+    return db;
+  })().catch((err) => {
+    dbPromise = null;
+    throw err;
+  });
+
+  return dbPromise;
 }
 
 export async function getPref(key: string, fallback: string): Promise<string> {
@@ -173,7 +312,7 @@ export async function upsertProfile(profile: Profile): Promise<void> {
 
 export async function listProfiles(): Promise<Profile[]> {
   const db = await getDatabase();
-  const rows = await db.getAllAsync<any>('SELECT * FROM profiles ORDER BY name ASC');
+  const rows = await db.getAllAsync<ProfileRow>('SELECT * FROM profiles ORDER BY name ASC');
   const results: Profile[] = [];
   for (const r of rows) {
     const creds = await getProfileCredentials(r.id);
@@ -195,6 +334,9 @@ export async function listProfiles(): Promise<Profile[]> {
 export async function deleteProfileAndData(profileId: string): Promise<void> {
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM favorites WHERE stream_id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
+    await db.runAsync('DELETE FROM watch_progress WHERE stream_id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
+    await db.runAsync('DELETE FROM downloads WHERE stream_id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
     await db.runAsync('DELETE FROM streams_fts WHERE id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
     await db.runAsync('DELETE FROM streams WHERE profile_id = ?', [profileId]);
     await db.runAsync('DELETE FROM categories WHERE profile_id = ?', [profileId]);
@@ -233,7 +375,7 @@ export async function saveCatalogBatch(
     for (let i = 0; i < categories.length; i += CAT_CHUNK) {
       const slice = categories.slice(i, i + CAT_CHUNK);
       const placeholders = slice.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(',');
-      const params: any[] = [];
+      const params: SQLite.SQLiteBindValue[] = [];
       for (const c of slice) {
         const prev = flagMap.get(c.id);
         params.push(
@@ -258,9 +400,9 @@ export async function saveCatalogBatch(
     for (let i = 0; i < streams.length; i += STREAM_CHUNK) {
       const slice = streams.slice(i, i + STREAM_CHUNK);
       const placeholders = slice
-        .map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .join(',');
-      const params: any[] = [];
+      const params: SQLite.SQLiteBindValue[] = [];
       for (const s of slice) {
         params.push(
           s.id,
@@ -278,6 +420,7 @@ export async function saveCatalogBatch(
           s.year ?? null,
           s.plot ?? null,
           s.genre ?? null,
+          s.durationLabel ?? null,
           s.snapshotUri ?? null,
           s.remoteId ?? null,
           s.catchupDays ?? 0
@@ -285,16 +428,21 @@ export async function saveCatalogBatch(
       }
       await db.runAsync(
         `INSERT OR REPLACE INTO streams
-         (id, profile_id, category_id, kind, name, stream_url, logo_url, backdrop_url, epg_channel_id, epg_now, container_ext, rating, year, plot, genre, snapshot_uri, remote_id, catchup_days)
+         (id, profile_id, category_id, kind, name, stream_url, logo_url, backdrop_url, epg_channel_id, epg_now, container_ext, rating, year, plot, genre, duration_label, snapshot_uri, remote_id, catchup_days)
          VALUES ${placeholders}`,
         params
       );
     }
 
-    // Populate FTS5 index in a single blazing-fast SQL statement
+    // Populate FTS5 index in a single blazing-fast SQL statement with Turkish İ/ı normalization
     await db.runAsync(
       `INSERT INTO streams_fts (id, name, genre, kind)
-       SELECT id, name, COALESCE(genre, ''), kind FROM streams WHERE profile_id = ?`,
+       SELECT
+         id,
+         REPLACE(REPLACE(REPLACE(COALESCE(name, ''), 'İ', 'i'), 'ı', 'i'), 'I', 'i'),
+         REPLACE(REPLACE(REPLACE(COALESCE(genre, ''), 'İ', 'i'), 'ı', 'i'), 'I', 'i'),
+         kind
+       FROM streams WHERE profile_id = ?`,
       [profileId]
     );
   });
@@ -307,7 +455,7 @@ export async function getCategoriesByKind(
 ): Promise<Category[]> {
   const db = await getDatabase();
   const whereHidden = includeHidden ? '' : 'AND c.is_hidden = 0';
-  const rows = await db.getAllAsync<any>(
+  const rows = await db.getAllAsync<CategoryRow>(
     `SELECT c.*, COUNT(s.id) AS item_count
      FROM categories c
      LEFT JOIN streams s ON s.category_id = c.id
@@ -331,7 +479,7 @@ export async function getCategoriesByKind(
 
 export async function getAllCategoriesForProfile(profileId: string): Promise<Category[]> {
   const db = await getDatabase();
-  const rows = await db.getAllAsync<any>(
+  const rows = await db.getAllAsync<CategoryRow>(
     `SELECT c.*, COUNT(s.id) AS item_count
      FROM categories c
      LEFT JOIN streams s ON s.category_id = c.id
@@ -403,76 +551,92 @@ export async function getStreamsPage(opts: {
   const db = await getDatabase();
   const limit = opts.limit ?? 90;
   const offset = opts.offset ?? 0;
+  const lock = buildLockClause(opts.unlockedIds);
 
   if (opts.onlyFavorites) {
-    const rows = await db.getAllAsync<any>(
+    const rows = await db.getAllAsync<StreamRow>(
       `SELECT s.* FROM streams s
        INNER JOIN favorites f ON f.stream_id = s.id
+       LEFT JOIN categories c ON c.id = s.category_id
        WHERE s.profile_id = ? AND s.kind = ?
-       ORDER BY f.created_at DESC
+         AND (c.is_hidden IS NULL OR c.is_hidden = 0)
+         ${lock.clause}
+       ORDER BY f.created_at DESC, s.rowid ASC
        LIMIT ? OFFSET ?`,
-      [opts.profileId, opts.kind, limit, offset]
+      [opts.profileId, opts.kind, ...lock.params, limit, offset]
     );
     return rows.map(mapStreamRow);
   }
 
   if (opts.categoryId && opts.categoryId !== 'all') {
-    const rows = await db.getAllAsync<any>(
-      `SELECT * FROM streams
-       WHERE profile_id = ? AND kind = ? AND category_id = ?
+    const rows = await db.getAllAsync<StreamRow>(
+      `SELECT s.* FROM streams s
+       LEFT JOIN categories c ON c.id = s.category_id
+       WHERE s.profile_id = ? AND s.kind = ? AND s.category_id = ?
+         AND (c.is_hidden IS NULL OR c.is_hidden = 0)
+         ${lock.clause}
+       ORDER BY s.rowid ASC
        LIMIT ? OFFSET ?`,
-      [opts.profileId, opts.kind, opts.categoryId, limit, offset]
+      [opts.profileId, opts.kind, opts.categoryId, ...lock.params, limit, offset]
     );
     return rows.map(mapStreamRow);
   }
 
   // All visible & unlocked categories
-  const unlockedKeys = Object.keys(opts.unlockedIds || {}).filter((k) => opts.unlockedIds?.[k]);
-  let lockClause = 'AND c.is_locked = 0';
-  const params: any[] = [opts.profileId, opts.kind];
-  if (unlockedKeys.length > 0) {
-    const ph = unlockedKeys.map(() => '?').join(',');
-    lockClause = `AND (c.is_locked = 0 OR c.id IN (${ph}))`;
-    params.push(...unlockedKeys);
-  }
-  params.push(limit, offset);
-
-  const rows = await db.getAllAsync<any>(
+  const rows = await db.getAllAsync<StreamRow>(
     `SELECT s.* FROM streams s
      LEFT JOIN categories c ON c.id = s.category_id
      WHERE s.profile_id = ? AND s.kind = ?
        AND (c.is_hidden IS NULL OR c.is_hidden = 0)
-       ${lockClause}
+       ${lock.clause}
+     ORDER BY s.rowid ASC
      LIMIT ? OFFSET ?`,
-    params
+    [opts.profileId, opts.kind, ...lock.params, limit, offset]
   );
   return rows.map(mapStreamRow);
 }
 
 export async function getStreamById(id: string): Promise<StreamItem | null> {
   const db = await getDatabase();
-  const row = await db.getFirstAsync<any>('SELECT * FROM streams WHERE id = ?', [id]);
+  const row = await db.getFirstAsync<StreamRow>('SELECT * FROM streams WHERE id = ?', [id]);
   return row ? mapStreamRow(row) : null;
 }
 
-export async function searchStreamsFTS(query: string, limit = 60): Promise<StreamItem[]> {
-  const cleaned = query
-    .trim()
-    .replace(/['"*():^-]/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((t) => `${t}*`)
-    .join(' ');
-  if (!cleaned) return [];
+export async function searchStreamsFTS(
+  query: string,
+  opts: {
+    profileId: string;
+    unlockedIds?: Record<string, boolean>;
+    limit?: number;
+  }
+): Promise<StreamItem[]> {
+  if (!opts.profileId) return [];
+  const normalized = normalizeTurkishForFts(query.trim());
+  const tokens = normalized.match(/[\p{L}\p{N}]+/gu);
+  if (!tokens || tokens.length === 0) return [];
+
+  const ftsQuery = tokens.map((t) => `"${t}"*`).join(' ');
+  const limit = opts.limit ?? 60;
+  const lock = buildLockClause(opts.unlockedIds);
+
   const db = await getDatabase();
-  const rows = await db.getAllAsync<any>(
-    `SELECT s.* FROM streams_fts f
-     INNER JOIN streams s ON s.id = f.id
-     WHERE streams_fts MATCH ?
-     LIMIT ?`,
-    [cleaned, limit]
-  );
-  return rows.map(mapStreamRow);
+  try {
+    const rows = await db.getAllAsync<StreamRow>(
+      `SELECT s.* FROM streams_fts f
+       INNER JOIN streams s ON s.id = f.id
+       LEFT JOIN categories c ON c.id = s.category_id
+       WHERE streams_fts MATCH ?
+         AND s.profile_id = ?
+         AND (c.is_hidden IS NULL OR c.is_hidden = 0)
+         ${lock.clause}
+       ORDER BY s.rowid ASC
+       LIMIT ?`,
+      [ftsQuery, opts.profileId, ...lock.params, limit]
+    );
+    return rows.map(mapStreamRow);
+  } catch {
+    return [];
+  }
 }
 
 export async function saveStreamSnapshot(streamId: string, snapshotUri: string): Promise<void> {
@@ -491,7 +655,7 @@ export async function saveWatchProgress(p: WatchProgress): Promise<void> {
 
 export async function getWatchProgressForStream(streamId: string): Promise<WatchProgress | null> {
   const db = await getDatabase();
-  const r = await db.getFirstAsync<any>(
+  const r = await db.getFirstAsync<WatchProgressRow>(
     'SELECT * FROM watch_progress WHERE stream_id = ?',
     [streamId]
   );
@@ -507,7 +671,7 @@ export async function getWatchProgressForStream(streamId: string): Promise<Watch
 
 export async function listWatchProgress(): Promise<WatchProgress[]> {
   const db = await getDatabase();
-  const rows = await db.getAllAsync<any>(
+  const rows = await db.getAllAsync<WatchProgressRow>(
     'SELECT * FROM watch_progress ORDER BY updated_at DESC LIMIT 50'
   );
   return rows.map((r) => ({
@@ -519,18 +683,34 @@ export async function listWatchProgress(): Promise<WatchProgress[]> {
   }));
 }
 
-export async function getContinueWatchingStreams(
-  kind?: ContentKind,
-  limit = 15
-): Promise<Array<StreamItem & { positionSec: number; durationSec: number }>> {
+export async function getContinueWatchingStreams(opts: {
+  profileId: string;
+  kind?: ContentKind;
+  unlockedIds?: Record<string, boolean>;
+  limit?: number;
+}): Promise<Array<StreamItem & { positionSec: number; durationSec: number }>> {
+  if (!opts.profileId) return [];
   const db = await getDatabase();
-  const whereKind = kind ? 'AND s.kind = ?' : '';
-  const params: any[] = kind ? [kind, limit] : [limit];
-  const rows = await db.getAllAsync<any>(
+  const lock = buildLockClause(opts.unlockedIds);
+  const whereKind = opts.kind ? 'AND s.kind = ?' : '';
+  const limit = opts.limit ?? 15;
+  const params: SQLite.SQLiteBindValue[] = [
+    opts.profileId,
+    ...(opts.kind ? [opts.kind] : []),
+    ...lock.params,
+    limit,
+  ];
+  const rows = await db.getAllAsync<ContinueWatchingRow>(
     `SELECT s.*, w.position_sec, w.duration_sec
      FROM watch_progress w
      INNER JOIN streams s ON s.id = w.stream_id
-     WHERE w.completed = 0 AND w.position_sec > 15 ${whereKind}
+     LEFT JOIN categories c ON c.id = s.category_id
+     WHERE s.profile_id = ?
+       AND w.completed = 0
+       AND w.position_sec > 15
+       AND (c.is_hidden IS NULL OR c.is_hidden = 0)
+       ${whereKind}
+       ${lock.clause}
      ORDER BY w.updated_at DESC
      LIMIT ?`,
     params
@@ -569,7 +749,7 @@ export async function toggleFavoriteDb(streamId: string): Promise<boolean> {
 
 export async function listDownloads(): Promise<DownloadItem[]> {
   const db = await getDatabase();
-  const rows = await db.getAllAsync<any>('SELECT * FROM downloads');
+  const rows = await db.getAllAsync<DownloadRow>('SELECT * FROM downloads');
   return rows.map((r) => ({
     id: r.id,
     streamId: r.stream_id,
@@ -612,8 +792,22 @@ export async function deleteDownloadRow(id: string): Promise<void> {
   await db.runAsync('DELETE FROM downloads WHERE id = ?', [id]);
 }
 
-function mapStreamRow(r: any): StreamItem {
-  const ext = String(r.container_ext || '').toLowerCase();
+export async function updateXtreamLiveFormat(liveFormat: LiveStreamFormat): Promise<void> {
+  const db = await getDatabase();
+  const fromExt = liveFormat === 'ts' ? '.m3u8' : '.ts';
+  const toExt = `.${liveFormat}`;
+  await db.runAsync(
+    `UPDATE streams
+     SET stream_url = SUBSTR(stream_url, 1, LENGTH(stream_url) - ?) || ?,
+         container_ext = ?
+     WHERE kind = 'live'
+       AND profile_id IN (SELECT id FROM profiles WHERE type = 'xtream')
+       AND stream_url LIKE ?`,
+    [fromExt.length, toExt, liveFormat, `%${fromExt}`]
+  );
+}
+
+function mapStreamRow(r: StreamRow): StreamItem {
   return {
     id: r.id,
     profileId: r.profile_id,
@@ -630,9 +824,9 @@ function mapStreamRow(r: any): StreamItem {
     year: r.year ?? undefined,
     plot: r.plot ?? undefined,
     genre: r.genre ?? undefined,
+    durationLabel: r.duration_label ?? undefined,
     snapshotUri: r.snapshot_uri ?? undefined,
     remoteId: r.remote_id ?? undefined,
     catchupDays: r.catchup_days ?? 0,
-    engineHint: ext === 'mkv' || ext === 'ts' || ext === 'avi' ? 'VLCKit' : 'AVPlayer',
   };
 }

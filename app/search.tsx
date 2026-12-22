@@ -20,24 +20,32 @@ export default function SearchScreen() {
   const [results, setResults] = useState<StreamItem[]>([]);
   const [loading, setLoading] = useState(false);
   const setNowPlaying = usePrismStore((s) => s.setNowPlaying);
+  const activeProfileId = usePrismStore((s) => s.activeProfileId);
+  const unlockedCategoryIds = usePrismStore((s) => s.unlockedCategoryIds);
 
   useEffect(() => {
     const q = query.trim();
-    if (!q) {
+    if (!q || !activeProfileId) {
       setResults([]);
       return;
     }
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const rows = await searchStreamsFTS(q, 60);
+        const rows = await searchStreamsFTS(q, {
+          profileId: activeProfileId,
+          unlockedIds: unlockedCategoryIds,
+          limit: 60,
+        });
         setResults(rows);
+      } catch {
+        setResults([]);
       } finally {
         setLoading(false);
       }
     }, 150);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, activeProfileId, unlockedCategoryIds]);
 
   return (
     <View style={styles.root}>

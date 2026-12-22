@@ -249,7 +249,7 @@ export default function SettingsScreen() {
 
         <Text style={styles.groupLabel}>KATEGORİ GİZLEME & FACE ID ({cats.length})</Text>
         <View style={styles.card}>
-          {cats.slice(0, 80).map((cat) => (
+          {cats.map((cat) => (
             <View key={cat.id} style={styles.row}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowTitle} numberOfLines={1}>{cat.name}</Text>

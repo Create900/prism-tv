@@ -354,7 +354,7 @@ export default function OnboardingScreen() {
             </View>
 
             <View style={styles.formCard}>
-              {syncedCats.slice(0, 60).map((cat) => (
+              {syncedCats.map((cat) => (
                 <View key={cat.id} style={styles.catRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.catName} numberOfLines={1}>{cat.name}</Text>

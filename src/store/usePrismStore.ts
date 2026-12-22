@@ -15,6 +15,7 @@ import {
   listProfiles,
   setPref,
   toggleFavoriteDb,
+  updateXtreamLiveFormat,
 } from '@/db/database';
 import { selectInitialEngine } from '@/services/streamRouter';
 
@@ -182,6 +183,9 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   setLiveFormat: (fmt) => {
     set({ liveFormat: fmt });
     setPref('liveFormat', fmt).catch(() => {});
+    updateXtreamLiveFormat(fmt)
+      .then(() => set((s) => ({ catalogVersion: s.catalogVersion + 1 })))
+      .catch(() => {});
   },
 
   setUserAgent: (ua) => {

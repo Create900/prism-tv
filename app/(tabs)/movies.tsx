@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import * as LocalAuthentication from 'expo-local-authentication';
 import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,7 +24,7 @@ const PAGE_SIZE = 90;
 export default function MoviesTabScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { activeProfileId, catalogVersion, unlockedCategoryIds } = usePrismStore();
+  const { activeProfileId, catalogVersion, unlockedCategoryIds, unlockCategory } = usePrismStore();
 
   const [cats, setCats] = useState<Category[]>([]);
   const [selectedCat, setSelectedCat] = useState('all');
@@ -35,8 +37,35 @@ export default function MoviesTabScreen() {
   useEffect(() => {
     if (!activeProfileId) return;
     getCategoriesByKind(activeProfileId, 'movie', false).then(setCats).catch(() => {});
-    getContinueWatchingStreams('movie', 12).then(setResumeList).catch(() => {});
-  }, [activeProfileId, catalogVersion]);
+    getContinueWatchingStreams({
+      profileId: activeProfileId,
+      kind: 'movie',
+      unlockedIds: unlockedCategoryIds,
+      limit: 12,
+    })
+      .then(setResumeList)
+      .catch(() => {});
+  }, [activeProfileId, catalogVersion, unlockedCategoryIds]);
+
+  const selectedCatObj = cats.find((c) => c.id === selectedCat);
+  const isLocked = Boolean(selectedCatObj?.isLocked && !unlockedCategoryIds[selectedCatObj.id]);
+
+  const handleUnlock = async (catId: string) => {
+    try {
+      const hw = await LocalAuthentication.hasHardwareAsync();
+      if (!hw) {
+        unlockCategory(catId);
+        return;
+      }
+      const res = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Kilitli kategoriyi aç',
+        cancelLabel: 'Vazgeç',
+      });
+      if (res.success) unlockCategory(catId);
+    } catch {
+      Alert.alert('Face ID', 'Doğrulama tamamlanamadı.');
+    }
+  };
 
   const loadPage = useCallback(
     async (reset: boolean) => {
@@ -64,9 +93,14 @@ export default function MoviesTabScreen() {
   );
 
   useEffect(() => {
+    if (isLocked) {
+      setMovies([]);
+      setLoading(false);
+      return;
+    }
     loadPage(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeProfileId, selectedCat, catalogVersion]);
+  }, [activeProfileId, selectedCat, catalogVersion, isLocked]);
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
@@ -93,13 +127,41 @@ export default function MoviesTabScreen() {
               style={[styles.pill, selectedCat === c.id && styles.pillActive]}
               onPress={() => setSelectedCat(c.id)}
             >
-              <Text style={[styles.pillText, selectedCat === c.id && styles.pillTextActive]}>{c.name}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                {c.isLocked && !unlockedCategoryIds[c.id] ? (
+                  <Ionicons
+                    name="lock-closed"
+                    size={11}
+                    color={selectedCat === c.id ? '#000000' : 'rgba(255,255,255,0.72)'}
+                  />
+                ) : null}
+                <Text style={[styles.pillText, selectedCat === c.id && styles.pillTextActive]}>{c.name}</Text>
+              </View>
             </Pressable>
           ))}
         </ScrollView>
       </View>
 
-      {loading ? (
+      {isLocked && selectedCatObj ? (
+        <View style={styles.centerBox}>
+          <Ionicons name="lock-closed" size={38} color="rgba(255,255,255,0.7)" />
+          <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700', marginTop: 12 }}>
+            Bu kategori Face ID ile kilitli
+          </Text>
+          <Pressable
+            onPress={() => handleUnlock(selectedCatObj.id)}
+            style={{
+              marginTop: 14,
+              backgroundColor: '#FFFFFF',
+              paddingHorizontal: 20,
+              paddingVertical: 10,
+              borderRadius: 20,
+            }}
+          >
+            <Text style={{ color: '#000000', fontWeight: '700', fontSize: 14 }}>Kilidi Aç</Text>
+          </Pressable>
+        </View>
+      ) : loading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator color="#FFFFFF" />
         </View>

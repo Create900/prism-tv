@@ -1,4 +1,4 @@
-import { Category, LiveStreamFormat, Profile, XtreamAccountInfo } from '@/types/iptv';
+import { Category, LiveStreamFormat, Profile, StreamItem, XtreamAccountInfo } from '@/types/iptv';
 import { saveCatalogBatch, setPref, upsertProfile } from '@/db/database';
 import { syncXtreamProvider, verifyXtreamAccount } from './xtreamAdapter';
 import { syncM3uProvider } from './m3uAdapter';
@@ -19,7 +19,7 @@ export async function syncUnifiedProvider(
 ): Promise<UnifiedSyncSummary> {
   let accountInfo: XtreamAccountInfo | null = null;
   let categories: Category[] = [];
-  let streams: any[] = [];
+  let streams: StreamItem[] = [];
   let liveCount = 0;
   let movieCount = 0;
   let seriesCount = 0;
