@@ -1,6 +1,7 @@
 {
   "platforms": ["ios"],
   "ios": {
-    "modules": ["PrismVlcModule"]
+    "modules": ["PrismVlcModule"],
+    "appDelegateSubscribers": ["PrismBgDownloadAppDelegate"]
   }
 }

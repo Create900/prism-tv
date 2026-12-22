@@ -16,7 +16,6 @@ import {
   listDownloads,
   listFavoriteIds,
   listProfiles,
-  recoverInterruptedDownloads,
   setPref,
   toggleFavoriteDb,
   updateXtreamLiveFormat,
@@ -24,6 +23,7 @@ import {
 import { selectInitialEngine } from '@/services/streamRouter';
 import { scheduleAutoLocalBackup } from '@/services/backupService';
 import { runBackgroundDeltaSync } from '@/providers/unifiedSync';
+import { syncNativeBackgroundDownloads } from '@/services/downloadManager';
 
 let deltaSyncInFlight = false;
 let deltaSyncNoticeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -141,7 +141,9 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
 
   hydrate: async () => {
     try {
-      await recoverInterruptedDownloads();
+      await syncNativeBackgroundDownloads((id, progress, status, extra) =>
+        usePrismStore.getState().updateDownloadProgress(id, progress, status, extra)
+      );
       const [profiles, favs, dls, savedActiveId, yadif, motion, aspectStr, cachingStr, uiAnim, fmt, ua, osKey, tmdbKey, autoDelStr, reduceTrans] =
         await Promise.all([
           listProfiles(),

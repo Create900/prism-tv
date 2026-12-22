@@ -4,6 +4,50 @@ public final class PrismVlcModule: Module {
   public func definition() -> ModuleDefinition {
     Name("PrismVlc")
 
+    Events("onDownloadProgress", "onDownloadComplete", "onDownloadError")
+
+    OnCreate {
+      PrismBgDownloader.shared.setEventHandler { [weak self] name, body in
+        self?.sendEvent(name, body)
+      }
+    }
+
+    OnDestroy {
+      PrismBgDownloader.shared.setEventHandler(nil)
+    }
+
+    AsyncFunction("startBackgroundDownload") { (id: String, url: String, destPath: String, headers: [String: String]?) -> Bool in
+      return PrismBgDownloader.shared.startDownload(id: id, urlString: url, destPath: destPath, headers: headers)
+    }
+
+    AsyncFunction("pauseBackgroundDownload") { (id: String, promise: Promise) in
+      PrismBgDownloader.shared.pauseDownload(id: id) { resumeDataBase64 in
+        promise.resolve(resumeDataBase64)
+      }
+    }
+
+    AsyncFunction("resumeBackgroundDownload") { (id: String, resumeDataBase64: String?, url: String, destPath: String, headers: [String: String]?) -> Bool in
+      return PrismBgDownloader.shared.resumeDownload(
+        id: id,
+        resumeDataBase64: resumeDataBase64,
+        urlString: url,
+        destPath: destPath,
+        headers: headers
+      )
+    }
+
+    AsyncFunction("cancelBackgroundDownload") { (id: String, promise: Promise) in
+      PrismBgDownloader.shared.cancelDownload(id: id) { cancelled in
+        promise.resolve(cancelled)
+      }
+    }
+
+    AsyncFunction("getAllBackgroundDownloadTasks") { (promise: Promise) in
+      PrismBgDownloader.shared.getAllTasks { tasks in
+        promise.resolve(tasks)
+      }
+    }
+
     View(PrismVlcView.self) {
       Events("onLoad", "onError", "onProgress", "onTracksLoaded", "onStats")
 

@@ -47,6 +47,8 @@ export interface PrismVlcViewRef {
   takeSnapshot: (path: string) => Promise<boolean>;
 }
 
+export const PrismBgDownload = null;
+
 export const PrismVlcView = React.forwardRef<PrismVlcViewRef, PrismVlcViewProps>(
   ({ style, paused, muted, aspectRatio = 'contain', smoothMotionMode = 'smooth60', onLoad, onTracksLoaded }, ref) => {
     useImperativeHandle(ref, () => ({

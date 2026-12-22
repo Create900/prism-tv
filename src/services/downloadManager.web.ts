@@ -87,6 +87,10 @@ export async function removeOfflineDownload(item: DownloadItem): Promise<void> {
   await deleteDownloadRow(item.id);
 }
 
+export async function syncNativeBackgroundDownloads(
+  _onUpdate?: DownloadProgressCallback
+): Promise<void> {}
+
 export async function getOfflineStorageStats(
   items: DownloadItem[]
 ): Promise<{ usedBytes: number; freeBytes: number; totalBytes: number }> {

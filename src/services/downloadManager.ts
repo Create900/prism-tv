@@ -1,11 +1,30 @@
+import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { DownloadItem } from '@/types/iptv';
-import { deleteDownloadRow, upsertDownload } from '@/db/database';
+import {
+  deleteDownloadRow,
+  listDownloads,
+  recoverInterruptedDownloads,
+  upsertDownload,
+} from '@/db/database';
+import {
+  BgDownloadCompleteEvent,
+  BgDownloadErrorEvent,
+  BgDownloadProgressEvent,
+  PrismBgDownload,
+} from '../../modules/prism-vlc';
 
 const DOWNLOAD_DIR = `${FileSystem.documentDirectory}prism_downloads/`;
 const MIN_FREE_DISK_BYTES = 200 * 1024 * 1024; // 200 MB
 const activeTasks = new Map<string, FileSystem.DownloadResumable>();
 const startingIds = new Set<string>();
+const activeNativeIds = new Set<string>();
+const activeNativeItems = new Map<string, DownloadItem>();
+const progressCallbacks = new Map<string, DownloadProgressCallback>();
+const pendingResolvers = new Map<string, (item: DownloadItem) => void>();
+const nativeLastSavedAt = new Map<string, number>();
+let globalBgUpdateHandler: DownloadProgressCallback | null = null;
+let bgListenersRegistered = false;
 
 export type DownloadProgressCallback = (
   id: string,
@@ -27,7 +46,143 @@ export function isHlsDownloadUrl(url: string): boolean {
 }
 
 export function isDownloadActive(id: string): boolean {
-  return activeTasks.has(id) || startingIds.has(id);
+  return activeTasks.has(id) || activeNativeIds.has(id) || startingIds.has(id);
+}
+
+function getExtFromUri(uri: string, fallback = 'mp4'): string {
+  const extMatch = uri.match(/\.([a-z0-9]{2,5})(\?|$)/i);
+  return (extMatch?.[1] || fallback).toLowerCase();
+}
+
+function ensureNativeBgListeners(fallbackHandler?: DownloadProgressCallback): void {
+  if (fallbackHandler) {
+    globalBgUpdateHandler = fallbackHandler;
+  }
+  if (bgListenersRegistered || Platform.OS !== 'ios' || !PrismBgDownload) {
+    return;
+  }
+  bgListenersRegistered = true;
+
+  const notify = (
+    id: string,
+    progress: number,
+    status: DownloadItem['status'],
+    extra?: Partial<DownloadItem>
+  ) => {
+    const cb = progressCallbacks.get(id) ?? globalBgUpdateHandler;
+    cb?.(id, progress, status, extra);
+  };
+
+  PrismBgDownload.addListener('onDownloadProgress', (ev: BgDownloadProgressEvent) => {
+    const sizeText =
+      ev.totalBytesExpected > 0
+        ? `${formatBytes(ev.bytesWritten)} / ${formatBytes(ev.totalBytesExpected)}`
+        : formatBytes(ev.bytesWritten);
+    notify(ev.id, ev.progress, 'downloading', { sizeLabel: sizeText });
+
+    const now = Date.now();
+    const last = nativeLastSavedAt.get(ev.id) ?? 0;
+    if (now - last >= 2000) {
+      nativeLastSavedAt.set(ev.id, now);
+      const item = activeNativeItems.get(ev.id);
+      if (item) {
+        const updated: DownloadItem = {
+          ...item,
+          progress: ev.progress,
+          sizeLabel: sizeText,
+          status: 'downloading',
+        };
+        activeNativeItems.set(ev.id, updated);
+        upsertDownload(updated).catch(() => {});
+      }
+    }
+  });
+
+  PrismBgDownload.addListener('onDownloadComplete', (ev: BgDownloadCompleteEvent) => {
+    activeNativeIds.delete(ev.id);
+    nativeLastSavedAt.delete(ev.id);
+    const existing = activeNativeItems.get(ev.id);
+    activeNativeItems.delete(ev.id);
+
+    const resolve = pendingResolvers.get(ev.id);
+    pendingResolvers.delete(ev.id);
+    const cb = progressCallbacks.get(ev.id) ?? globalBgUpdateHandler;
+    progressCallbacks.delete(ev.id);
+
+    const sizeLabel = ev.bytesWritten > 0 ? formatBytes(ev.bytesWritten) : 'İndirildi';
+    const finalUri = ev.localUri || existing?.localUri || '';
+    const ext = getExtFromUri(finalUri || existing?.remoteUrl || '');
+    const subtitle = `${ext.toUpperCase()} · ${sizeLabel}`;
+
+    const persistAndNotify = async () => {
+      let base = existing;
+      if (!base) {
+        const all = await listDownloads().catch(() => []);
+        base = all.find((d) => d.id === ev.id);
+      }
+      if (base) {
+        const finished: DownloadItem = {
+          ...base,
+          localUri: finalUri || base.localUri,
+          progress: 1,
+          sizeLabel,
+          subtitle,
+          status: 'done',
+          resumableData: undefined,
+        };
+        await upsertDownload(finished).catch(() => {});
+        cb?.(ev.id, 1, 'done', {
+          localUri: finished.localUri,
+          sizeLabel,
+          subtitle,
+          resumableData: undefined,
+        });
+        resolve?.(finished);
+      } else {
+        cb?.(ev.id, 1, 'done', {
+          localUri: finalUri,
+          sizeLabel,
+          subtitle,
+          resumableData: undefined,
+        });
+      }
+    };
+    void persistAndNotify();
+  });
+
+  PrismBgDownload.addListener('onDownloadError', (ev: BgDownloadErrorEvent) => {
+    activeNativeIds.delete(ev.id);
+    nativeLastSavedAt.delete(ev.id);
+    const existing = activeNativeItems.get(ev.id);
+    activeNativeItems.delete(ev.id);
+
+    const resolve = pendingResolvers.get(ev.id);
+    pendingResolvers.delete(ev.id);
+    const cb = progressCallbacks.get(ev.id) ?? globalBgUpdateHandler;
+    progressCallbacks.delete(ev.id);
+
+    const errMsg = ev.error || 'İndirme Hatası';
+    const persistAndNotify = async () => {
+      let base = existing;
+      if (!base) {
+        const all = await listDownloads().catch(() => []);
+        base = all.find((d) => d.id === ev.id);
+      }
+      if (base) {
+        const errored: DownloadItem = {
+          ...base,
+          sizeLabel: errMsg,
+          status: 'error',
+        };
+        await upsertDownload(errored).catch(() => {});
+        cb?.(ev.id, errored.progress, 'error', { sizeLabel: errMsg });
+        resolve?.(errored);
+      } else {
+        cb?.(ev.id, 0, 'error', { sizeLabel: errMsg });
+      }
+    };
+    void persistAndNotify();
+  });
 }
 
 async function ensureDir(): Promise<void> {
@@ -60,11 +215,104 @@ function buildLocalUri(item: DownloadItem): { localUri: string; ext: string } {
   };
 }
 
+async function runNativeBackgroundTask(
+  item: DownloadItem,
+  onProgress: DownloadProgressCallback,
+  resumeFromSaved: boolean
+): Promise<DownloadItem> {
+  if (!PrismBgDownload) {
+    throw new Error('Native background downloader unavailable');
+  }
+  if (isHlsDownloadUrl(item.remoteUrl)) {
+    throw new Error('HLS (.m3u8) canlı/parçalı akışlar çevrimdışı indirilemez.');
+  }
+  if (isDownloadActive(item.id)) {
+    return item;
+  }
+
+  startingIds.add(item.id);
+  try {
+    await ensureDir();
+    await assertDiskSpace();
+    ensureNativeBgListeners(onProgress);
+
+    const { localUri } = buildLocalUri(item);
+    const activeItem: DownloadItem = {
+      ...item,
+      localUri,
+      status: 'downloading',
+      sizeLabel: item.sizeLabel || 'İndiriliyor',
+    };
+
+    activeNativeIds.add(item.id);
+    activeNativeItems.set(item.id, activeItem);
+    progressCallbacks.set(item.id, onProgress);
+    startingIds.delete(item.id);
+
+    await upsertDownload(activeItem);
+    onProgress(item.id, item.progress || 0, 'downloading', {
+      localUri,
+      sizeLabel: activeItem.sizeLabel,
+    });
+
+    const headers = { 'User-Agent': 'VLC/3.0.20 LibVLC' };
+    const completionPromise = new Promise<DownloadItem>((resolve) => {
+      pendingResolvers.set(item.id, resolve);
+    });
+
+    const started =
+      resumeFromSaved && item.resumableData
+        ? await PrismBgDownload.resumeBackgroundDownload(
+            item.id,
+            item.resumableData,
+            item.remoteUrl,
+            localUri,
+            headers
+          )
+        : await PrismBgDownload.startBackgroundDownload(item.id, item.remoteUrl, localUri, headers);
+
+    if (!started) {
+      activeNativeIds.delete(item.id);
+      activeNativeItems.delete(item.id);
+      progressCallbacks.delete(item.id);
+      pendingResolvers.delete(item.id);
+      const errItem: DownloadItem = {
+        ...activeItem,
+        status: 'error',
+        sizeLabel: 'Geçersiz İndirme URL',
+      };
+      await upsertDownload(errItem);
+      onProgress(item.id, activeItem.progress, 'error', { sizeLabel: errItem.sizeLabel });
+      return errItem;
+    }
+
+    return await completionPromise;
+  } catch (err) {
+    startingIds.delete(item.id);
+    activeNativeIds.delete(item.id);
+    activeNativeItems.delete(item.id);
+    progressCallbacks.delete(item.id);
+    pendingResolvers.delete(item.id);
+    const errMsg = err instanceof Error && err.message ? err.message : 'İndirme Hatası';
+    const errored: DownloadItem = {
+      ...item,
+      sizeLabel: errMsg,
+      status: 'error',
+    };
+    await upsertDownload(errored).catch(() => {});
+    onProgress(item.id, item.progress, 'error', { sizeLabel: errMsg });
+    return errored;
+  }
+}
+
 async function runDownloadTask(
   item: DownloadItem,
   onProgress: DownloadProgressCallback,
   resumeFromSaved: boolean
 ): Promise<DownloadItem> {
+  if (Platform.OS === 'ios' && PrismBgDownload) {
+    return runNativeBackgroundTask(item, onProgress, resumeFromSaved);
+  }
   if (isHlsDownloadUrl(item.remoteUrl)) {
     throw new Error('HLS (.m3u8) canlı/parçalı akışlar çevrimdışı indirilemez.');
   }
@@ -234,6 +482,37 @@ export async function pauseOfflineDownload(
   item: DownloadItem,
   onProgress?: DownloadProgressCallback
 ): Promise<void> {
+  if (Platform.OS === 'ios' && PrismBgDownload && activeNativeIds.has(item.id)) {
+    try {
+      const resumeData = await PrismBgDownload.pauseBackgroundDownload(item.id);
+      activeNativeIds.delete(item.id);
+      nativeLastSavedAt.delete(item.id);
+      const currentItem = activeNativeItems.get(item.id) ?? item;
+      activeNativeItems.delete(item.id);
+      progressCallbacks.delete(item.id);
+
+      const pausedItem: DownloadItem = {
+        ...currentItem,
+        status: 'paused',
+        sizeLabel: 'Duraklatıldı',
+        resumableData: resumeData || currentItem.resumableData,
+      };
+      await upsertDownload(pausedItem);
+      onProgress?.(item.id, pausedItem.progress, 'paused', {
+        sizeLabel: 'Duraklatıldı',
+        resumableData: pausedItem.resumableData,
+      });
+
+      const resolve = pendingResolvers.get(item.id);
+      pendingResolvers.delete(item.id);
+      resolve?.(pausedItem);
+    } catch {
+      activeNativeIds.delete(item.id);
+      activeNativeItems.delete(item.id);
+    }
+    return;
+  }
+
   const task = activeTasks.get(item.id);
   if (!task) return;
   try {
@@ -257,6 +536,21 @@ export async function pauseOfflineDownload(
 }
 
 export async function removeOfflineDownload(item: DownloadItem): Promise<void> {
+  if (Platform.OS === 'ios' && PrismBgDownload) {
+    try {
+      await PrismBgDownload.cancelBackgroundDownload(item.id);
+    } catch {
+      // ignore native cancel race
+    }
+    activeNativeIds.delete(item.id);
+    activeNativeItems.delete(item.id);
+    nativeLastSavedAt.delete(item.id);
+    progressCallbacks.delete(item.id);
+    const resolve = pendingResolvers.get(item.id);
+    pendingResolvers.delete(item.id);
+    resolve?.({ ...item, status: 'paused' });
+  }
+
   const task = activeTasks.get(item.id);
   if (task) {
     try {
@@ -364,6 +658,88 @@ export async function enqueueOfflineDownloads(
     void drainBatchQueue(onProgress);
   }
   return { queued, skipped };
+}
+
+export async function syncNativeBackgroundDownloads(
+  onUpdate?: DownloadProgressCallback
+): Promise<void> {
+  if (Platform.OS !== 'ios' || !PrismBgDownload) {
+    await recoverInterruptedDownloads();
+    return;
+  }
+
+  ensureNativeBgListeners(onUpdate);
+  try {
+    const [tasks, dbDownloads] = await Promise.all([
+      PrismBgDownload.getAllBackgroundDownloadTasks(),
+      listDownloads(),
+    ]);
+    const taskMap = new Map(tasks.map((t) => [t.id, t]));
+
+    for (const d of dbDownloads) {
+      const t = taskMap.get(d.id);
+      if (t) {
+        if (t.status === 'done') {
+          const finalUri = t.localUri || d.localUri;
+          const sizeLabel = t.bytesWritten > 0 ? formatBytes(t.bytesWritten) : 'İndirildi';
+          const ext = getExtFromUri(finalUri || d.remoteUrl);
+          const subtitle = `${ext.toUpperCase()} · ${sizeLabel}`;
+          const finished: DownloadItem = {
+            ...d,
+            localUri: finalUri,
+            progress: 1,
+            sizeLabel,
+            subtitle,
+            status: 'done',
+            resumableData: undefined,
+          };
+          activeNativeIds.delete(d.id);
+          activeNativeItems.delete(d.id);
+          await upsertDownload(finished);
+          onUpdate?.(d.id, 1, 'done', {
+            localUri: finalUri,
+            sizeLabel,
+            subtitle,
+            resumableData: undefined,
+          });
+        } else if (t.status === 'error') {
+          const errLabel = t.error || 'İndirme Hatası';
+          activeNativeIds.delete(d.id);
+          activeNativeItems.delete(d.id);
+          await upsertDownload({ ...d, status: 'error', sizeLabel: errLabel });
+          onUpdate?.(d.id, d.progress, 'error', { sizeLabel: errLabel });
+        } else if (t.status === 'downloading') {
+          const sizeLabel =
+            t.totalBytesExpected > 0
+              ? `${formatBytes(t.bytesWritten)} / ${formatBytes(t.totalBytesExpected)}`
+              : t.bytesWritten > 0
+                ? formatBytes(t.bytesWritten)
+                : d.sizeLabel || 'İndiriliyor';
+          const updated: DownloadItem = {
+            ...d,
+            localUri: t.localUri || d.localUri,
+            status: 'downloading',
+            progress: t.progress,
+            sizeLabel,
+          };
+          activeNativeIds.add(d.id);
+          activeNativeItems.set(d.id, updated);
+          await upsertDownload(updated);
+          onUpdate?.(d.id, t.progress, 'downloading', { sizeLabel });
+        } else if (t.status === 'paused') {
+          activeNativeIds.delete(d.id);
+          activeNativeItems.delete(d.id);
+          await upsertDownload({ ...d, status: 'paused', progress: t.progress, sizeLabel: 'Duraklatıldı' });
+          onUpdate?.(d.id, t.progress, 'paused', { sizeLabel: 'Duraklatıldı' });
+        }
+      } else if (d.status === 'downloading' && !activeNativeIds.has(d.id) && !activeTasks.has(d.id)) {
+        await upsertDownload({ ...d, status: 'paused', sizeLabel: 'Duraklatıldı' });
+        onUpdate?.(d.id, d.progress, 'paused', { sizeLabel: 'Duraklatıldı' });
+      }
+    }
+  } catch {
+    await recoverInterruptedDownloads();
+  }
 }
 
 /**

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Platform, StyleSheet, Text, View, ViewProps } from 'react-native';
-import { requireNativeViewManager } from 'expo-modules-core';
+import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
 
 export interface VlcTrack {
   id: number;
@@ -47,7 +47,59 @@ export interface PrismVlcViewRef {
   takeSnapshot: (path: string) => Promise<boolean>;
 }
 
+export interface BgDownloadProgressEvent {
+  id: string;
+  bytesWritten: number;
+  totalBytesExpected: number;
+  progress: number;
+}
+
+export interface BgDownloadCompleteEvent {
+  id: string;
+  localUri: string;
+  bytesWritten: number;
+}
+
+export interface BgDownloadErrorEvent {
+  id: string;
+  error: string;
+}
+
+export interface BgDownloadTaskSnapshot {
+  id: string;
+  status: 'downloading' | 'paused' | 'done' | 'error';
+  bytesWritten: number;
+  totalBytesExpected: number;
+  progress: number;
+  localUri: string;
+  error: string;
+}
+
+export interface PrismBgDownloadNative {
+  startBackgroundDownload: (
+    id: string,
+    url: string,
+    destPath: string,
+    headers?: Record<string, string>
+  ) => Promise<boolean>;
+  pauseBackgroundDownload: (id: string) => Promise<string | null>;
+  resumeBackgroundDownload: (
+    id: string,
+    resumeDataBase64: string | null,
+    url: string,
+    destPath: string,
+    headers?: Record<string, string>
+  ) => Promise<boolean>;
+  cancelBackgroundDownload: (id: string) => Promise<boolean>;
+  getAllBackgroundDownloadTasks: () => Promise<BgDownloadTaskSnapshot[]>;
+  addListener: (
+    eventName: 'onDownloadProgress' | 'onDownloadComplete' | 'onDownloadError',
+    listener: (event: any) => void
+  ) => { remove: () => void };
+}
+
 let NativePrismVlcView: React.ComponentType<any> | null = null;
+let NativePrismBgModule: PrismBgDownloadNative | null = null;
 
 if (Platform.OS === 'ios') {
   try {
@@ -55,7 +107,14 @@ if (Platform.OS === 'ios') {
   } catch {
     NativePrismVlcView = null;
   }
+  try {
+    NativePrismBgModule = requireNativeModule('PrismVlc') as unknown as PrismBgDownloadNative;
+  } catch {
+    NativePrismBgModule = null;
+  }
 }
+
+export const PrismBgDownload: PrismBgDownloadNative | null = NativePrismBgModule;
 
 export const PrismVlcView = React.forwardRef<PrismVlcViewRef, PrismVlcViewProps>(
   (props, ref) => {
