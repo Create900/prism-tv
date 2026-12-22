@@ -79,7 +79,7 @@ export function SpatialSplitDock() {
                   style={[styles.tabBtn, active && styles.tabBtnActive]}
                   onPress={() => {
                     Haptics.selectionAsync().catch(() => {});
-                    router.replace(t.href);
+                    router.navigate(t.href);
                   }}
                 >
                   <Ionicons

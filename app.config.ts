@@ -5,7 +5,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: 'PrismTV',
   slug: 'prism-tv',
   version: '1.0.0',
-  orientation: 'default',
+  orientation: 'portrait',
   scheme: 'prismtv',
   userInterfaceStyle: 'dark',
   icon: './assets/icon.png',

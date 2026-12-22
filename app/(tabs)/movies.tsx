@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,7 +12,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { usePrismStore } from '@/store/usePrismStore';
@@ -33,19 +33,35 @@ export default function MoviesTabScreen() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
+  const offsetRef = useRef(0);
+  const isFetchingRef = useRef(false);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    setSelectedCat('all');
+    offsetRef.current = 0;
+    isFetchingRef.current = false;
+    requestSeqRef.current += 1;
+  }, [activeProfileId]);
 
   useEffect(() => {
     if (!activeProfileId) return;
     getCategoriesByKind(activeProfileId, 'movie', false).then(setCats).catch(() => {});
-    getContinueWatchingStreams({
-      profileId: activeProfileId,
-      kind: 'movie',
-      unlockedIds: unlockedCategoryIds,
-      limit: 12,
-    })
-      .then(setResumeList)
-      .catch(() => {});
-  }, [activeProfileId, catalogVersion, unlockedCategoryIds]);
+  }, [activeProfileId, catalogVersion]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!activeProfileId) return;
+      getContinueWatchingStreams({
+        profileId: activeProfileId,
+        kind: 'movie',
+        unlockedIds: unlockedCategoryIds,
+        limit: 12,
+      })
+        .then(setResumeList)
+        .catch(() => {});
+    }, [activeProfileId, catalogVersion, unlockedCategoryIds])
+  );
 
   const selectedCatObj = cats.find((c) => c.id === selectedCat);
   const isLocked = Boolean(selectedCatObj?.isLocked && !unlockedCategoryIds[selectedCatObj.id]);
@@ -70,26 +86,42 @@ export default function MoviesTabScreen() {
   const loadPage = useCallback(
     async (reset: boolean) => {
       if (!activeProfileId) return;
-      const offset = reset ? 0 : movies.length;
-      if (reset) setLoading(true);
-      else setLoadingMore(true);
+      if (!reset && (isFetchingRef.current || !hasMore)) return;
+
+      const seq = reset ? ++requestSeqRef.current : requestSeqRef.current;
+      const offset = reset ? 0 : offsetRef.current;
+      if (reset) {
+        offsetRef.current = 0;
+        setLoading(true);
+        setLoadingMore(false);
+      } else {
+        setLoadingMore(true);
+      }
+      isFetchingRef.current = true;
+
       try {
         const page = await getStreamsPage({
           profileId: activeProfileId,
           kind: 'movie',
-          categoryId: selectedCat,
+          categoryId: selectedCat === 'favs' ? undefined : selectedCat,
+          onlyFavorites: selectedCat === 'favs',
           unlockedIds: unlockedCategoryIds,
           limit: PAGE_SIZE,
           offset,
         });
+        if (seq !== requestSeqRef.current) return;
+        offsetRef.current = offset + page.length;
         setHasMore(page.length === PAGE_SIZE);
         setMovies((prev) => (reset ? page : [...prev, ...page]));
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (seq === requestSeqRef.current) {
+          isFetchingRef.current = false;
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [activeProfileId, selectedCat, unlockedCategoryIds, movies.length]
+    [activeProfileId, selectedCat, unlockedCategoryIds, hasMore]
   );
 
   useEffect(() => {
@@ -115,6 +147,17 @@ export default function MoviesTabScreen() {
 
       <View style={{ height: 44 }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRail}>
+          <Pressable
+            style={[styles.pill, { flexDirection: 'row', alignItems: 'center', gap: 5 }, selectedCat === 'favs' && styles.pillActive]}
+            onPress={() => setSelectedCat('favs')}
+          >
+            <Ionicons
+              name="star"
+              size={12}
+              color={selectedCat === 'favs' ? '#000000' : '#FFD60A'}
+            />
+            <Text style={[styles.pillText, selectedCat === 'favs' && styles.pillTextActive]}>Favoriler</Text>
+          </Pressable>
           <Pressable
             style={[styles.pill, selectedCat === 'all' && styles.pillActive]}
             onPress={() => setSelectedCat('all')}
@@ -164,6 +207,11 @@ export default function MoviesTabScreen() {
       ) : loading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator color="#FFFFFF" />
+        </View>
+      ) : movies.length === 0 ? (
+        <View style={styles.centerBox}>
+          <Ionicons name="film-outline" size={34} color="rgba(255,255,255,0.4)" />
+          <Text style={{ color: 'rgba(255,255,255,0.6)', marginTop: 8 }}>Film bulunamadı.</Text>
         </View>
       ) : (
         <FlashList
@@ -222,7 +270,7 @@ export default function MoviesTabScreen() {
             </Pressable>
           )}
           onEndReached={() => {
-            if (hasMore && !loadingMore) loadPage(false);
+            if (hasMore && !loadingMore && !isFetchingRef.current) loadPage(false);
           }}
           onEndReachedThreshold={0.4}
           ListFooterComponent={

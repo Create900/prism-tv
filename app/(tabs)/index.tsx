@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -22,6 +22,67 @@ import { fetchXtreamShortEpg } from '@/providers/xtreamAdapter';
 import { Category, ShortEpgInfo, StreamItem } from '@/types/iptv';
 
 const PAGE_SIZE = 100;
+
+interface ChannelRowProps {
+  item: StreamItem;
+  isFav: boolean;
+  epg?: ShortEpgInfo;
+  onPress: (item: StreamItem) => void;
+  onToggleFavorite: (id: string) => void;
+}
+
+const ChannelRow = React.memo(function ChannelRow({
+  item,
+  isFav,
+  epg,
+  onPress,
+  onToggleFavorite,
+}: ChannelRowProps) {
+  const abbr = item.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'TV';
+  return (
+    <Pressable style={styles.row} onPress={() => onPress(item)}>
+      <View style={styles.logoBox}>
+        {item.logoUrl ? (
+          <Image
+            source={{ uri: item.logoUrl }}
+            style={styles.logoImg}
+            contentFit="contain"
+            transition={150}
+          />
+        ) : (
+          <Text style={styles.logoAbbr}>{abbr}</Text>
+        )}
+      </View>
+
+      <View style={styles.rowBody}>
+        <Text style={styles.chName} numberOfLines={1}>
+          {item.name}
+        </Text>
+        <Text style={styles.epgText} numberOfLines={1}>
+          {epg?.nowTitle || item.epgNow || (item.containerExt || 'LIVE').toUpperCase()}
+        </Text>
+        {epg && epg.progress > 0 ? (
+          <View style={styles.epgTrack}>
+            <View style={[styles.epgFill, { width: `${Math.round(epg.progress * 100)}%` }]} />
+          </View>
+        ) : null}
+      </View>
+
+      <Pressable
+        style={styles.favBtn}
+        onPress={() => onToggleFavorite(item.id)}
+        accessibilityRole="button"
+        accessibilityLabel={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
+      >
+        <Ionicons
+          name={isFav ? 'star' : 'star-outline'}
+          size={18}
+          color={isFav ? '#FFD60A' : 'rgba(255,255,255,0.35)'}
+        />
+      </Pressable>
+    </Pressable>
+  );
+});
 
 export default function LiveTabScreen() {
   const router = useRouter();
@@ -47,6 +108,27 @@ export default function LiveTabScreen() {
   const [hasMore, setHasMore] = useState(true);
   const [epgCache, setEpgCache] = useState<Record<string, ShortEpgInfo>>({});
   const epgInFlight = useRef(new Set<string>());
+  const epgCacheRef = useRef(epgCache);
+  epgCacheRef.current = epgCache;
+  const activeProfileRef = useRef(activeProfile);
+  activeProfileRef.current = activeProfile;
+  const channelsRef = useRef<StreamItem[]>(channels);
+  channelsRef.current = channels;
+
+  const offsetRef = useRef(0);
+  const isFetchingRef = useRef(false);
+  const requestSeqRef = useRef(0);
+
+  const favSet = useMemo(() => new Set(favorites), [favorites]);
+
+  useEffect(() => {
+    setSelectedCat('all');
+    setEpgCache({});
+    epgInFlight.current.clear();
+    offsetRef.current = 0;
+    isFetchingRef.current = false;
+    requestSeqRef.current += 1;
+  }, [activeProfileId]);
 
   useEffect(() => {
     if (!activeProfileId) return;
@@ -58,9 +140,19 @@ export default function LiveTabScreen() {
   const loadChannels = useCallback(
     async (reset: boolean) => {
       if (!activeProfileId) return;
-      const offset = reset ? 0 : channels.length;
-      if (reset) setLoading(true);
-      else setLoadingMore(true);
+      if (!reset && (isFetchingRef.current || !hasMore)) return;
+
+      const seq = reset ? ++requestSeqRef.current : requestSeqRef.current;
+      const offset = reset ? 0 : offsetRef.current;
+      if (reset) {
+        offsetRef.current = 0;
+        setLoading(true);
+        setLoadingMore(false);
+      } else {
+        setLoadingMore(true);
+      }
+      isFetchingRef.current = true;
+
       try {
         const page = await getStreamsPage({
           profileId: activeProfileId,
@@ -71,14 +163,19 @@ export default function LiveTabScreen() {
           limit: PAGE_SIZE,
           offset,
         });
+        if (seq !== requestSeqRef.current) return;
+        offsetRef.current = offset + page.length;
         setHasMore(page.length === PAGE_SIZE);
         setChannels((prev) => (reset ? page : [...prev, ...page]));
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (seq === requestSeqRef.current) {
+          isFetchingRef.current = false;
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [activeProfileId, selectedCat, unlockedCategoryIds, channels.length]
+    [activeProfileId, selectedCat, unlockedCategoryIds, hasMore]
   );
 
   useEffect(() => {
@@ -86,18 +183,54 @@ export default function LiveTabScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProfileId, selectedCat, catalogVersion, unlockedCategoryIds]);
 
-  const loadVisibleEpg = useCallback(
-    (item: StreamItem) => {
-      if (!activeProfile || activeProfile.type !== 'xtream' || !item.remoteId) return;
-      if (epgCache[item.id] || epgInFlight.current.has(item.id)) return;
-      epgInFlight.current.add(item.id);
-      fetchXtreamShortEpg(activeProfile, item.remoteId).then((res) => {
-        if (res) {
-          setEpgCache((prev) => ({ ...prev, [item.id]: res }));
+  const viewabilityConfig = useRef({
+    itemVisiblePercentThreshold: 20,
+    minimumViewTime: 80,
+  }).current;
+
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: Array<{ item: StreamItem }> }) => {
+      const profile = activeProfileRef.current;
+      if (!profile || profile.type !== 'xtream') return;
+
+      const targets = viewableItems
+        .map((v) => v.item)
+        .filter(
+          (item) =>
+            item &&
+            item.remoteId &&
+            !epgCacheRef.current[item.id] &&
+            !epgInFlight.current.has(item.id)
+        );
+      if (targets.length === 0) return;
+
+      targets.forEach((item) => epgInFlight.current.add(item.id));
+
+      Promise.allSettled(
+        targets.map(async (item) => {
+          try {
+            const res = await fetchXtreamShortEpg(profile, item.remoteId!);
+            return { id: item.id, res };
+          } finally {
+            epgInFlight.current.delete(item.id);
+          }
+        })
+      ).then((settled) => {
+        if (activeProfileRef.current?.id !== profile.id) return;
+        const updates: Record<string, ShortEpgInfo> = {};
+        let hasUpdates = false;
+        for (const r of settled) {
+          if (r.status === 'fulfilled' && r.value.res) {
+            updates[r.value.id] = r.value.res;
+            hasUpdates = true;
+          }
+        }
+        if (hasUpdates) {
+          setEpgCache((prev) => ({ ...prev, ...updates }));
         }
       });
     },
-    [activeProfile, epgCache]
+    []
   );
 
   const selectedCatObj = cats.find((c) => c.id === selectedCat);
@@ -120,64 +253,27 @@ export default function LiveTabScreen() {
     }
   };
 
-  const renderChannel = ({ item }: { item: StreamItem }) => {
-    const isFav = favorites.includes(item.id);
-    const epg = epgCache[item.id];
-    if (!epg && activeProfile?.type === 'xtream' && channels.indexOf(item) < 18) {
-      loadVisibleEpg(item);
-    }
-    const abbr = item.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'TV';
+  const handlePressChannel = useCallback(
+    (item: StreamItem) => {
+      Haptics.selectionAsync().catch(() => {});
+      setNowPlaying(item, { playlist: channelsRef.current });
+      router.push('/player');
+    },
+    [setNowPlaying, router]
+  );
 
-    return (
-      <Pressable
-        style={styles.row}
-        onPress={() => {
-          Haptics.selectionAsync().catch(() => {});
-          setNowPlaying(item, { playlist: channels });
-          router.push('/player');
-        }}
-      >
-        <View style={styles.logoBox}>
-          {item.logoUrl ? (
-            <Image
-              source={{ uri: item.logoUrl }}
-              style={styles.logoImg}
-              contentFit="contain"
-              transition={150}
-            />
-          ) : (
-            <Text style={styles.logoAbbr}>{abbr}</Text>
-          )}
-        </View>
-
-        <View style={styles.rowBody}>
-          <Text style={styles.chName} numberOfLines={1}>
-            {item.name}
-          </Text>
-          <Text style={styles.epgText} numberOfLines={1}>
-            {epg?.nowTitle || item.epgNow || (item.containerExt || 'LIVE').toUpperCase()}
-          </Text>
-          {epg && epg.progress > 0 ? (
-            <View style={styles.epgTrack}>
-              <View style={[styles.epgFill, { width: `${Math.round(epg.progress * 100)}%` }]} />
-            </View>
-          ) : null}
-        </View>
-
-        <Pressable
-          style={styles.favBtn}
-          onPress={() => toggleFavorite(item.id)}
-          accessibilityLabel="Favorilere ekle"
-        >
-          <Ionicons
-            name={isFav ? 'star' : 'star-outline'}
-            size={18}
-            color={isFav ? '#FFD60A' : 'rgba(255,255,255,0.35)'}
-          />
-        </Pressable>
-      </Pressable>
-    );
-  };
+  const renderChannel = useCallback(
+    ({ item }: { item: StreamItem }) => (
+      <ChannelRow
+        item={item}
+        isFav={favSet.has(item.id)}
+        epg={epgCache[item.id]}
+        onPress={handlePressChannel}
+        onToggleFavorite={toggleFavorite}
+      />
+    ),
+    [favSet, epgCache, handlePressChannel, toggleFavorite]
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
@@ -268,9 +364,12 @@ export default function LiveTabScreen() {
           data={channels}
           keyExtractor={(item) => item.id}
           renderItem={renderChannel}
+          extraData={{ favSet, epgCache }}
+          viewabilityConfig={viewabilityConfig}
+          onViewableItemsChanged={onViewableItemsChanged}
           contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 170 + insets.bottom }}
           onEndReached={() => {
-            if (hasMore && !loadingMore) loadChannels(false);
+            if (hasMore && !loadingMore && !isFetchingRef.current) loadChannels(false);
           }}
           onEndReachedThreshold={0.4}
           ListFooterComponent={

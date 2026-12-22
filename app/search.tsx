@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -10,12 +12,14 @@ import {
 import { FlashList } from '@shopify/flash-list';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePrismStore } from '@/store/usePrismStore';
 import { searchStreamsFTS } from '@/db/database';
 import { StreamItem } from '@/types/iptv';
 
 export default function SearchScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<StreamItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -48,7 +52,10 @@ export default function SearchScreen() {
   }, [query, activeProfileId, unlockedCategoryIds]);
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView
+      style={[styles.root, { paddingTop: Math.max(insets.top + 8, 18) }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <View style={styles.header}>
         <Text style={styles.title}>Arama</Text>
         <Pressable onPress={() => router.back()} style={styles.closeBtn}>
@@ -76,16 +83,17 @@ export default function SearchScreen() {
         <FlashList
           data={results}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 + insets.bottom }}
           renderItem={({ item }) => (
             <Pressable
               style={styles.row}
               onPress={() => {
                 if (item.kind === 'live') {
                   setNowPlaying(item);
-                  router.replace('/player');
+                  router.push('/player');
                 } else {
-                  router.replace({ pathname: '/detail', params: { id: item.id } });
+                  router.push({ pathname: '/detail', params: { id: item.id } });
                 }
               }}
             >
@@ -108,12 +116,12 @@ export default function SearchScreen() {
           )}
         />
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#05060B', paddingTop: 18 },
+  root: { flex: 1, backgroundColor: '#05060B' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, marginBottom: 12 },
   title: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
   closeBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },

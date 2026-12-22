@@ -57,7 +57,11 @@ export default function OnboardingScreen() {
   const finishOnboarding = async () => {
     await refreshProfiles();
     bumpCatalogVersion();
-    router.replace('/(tabs)');
+    if (router.canDismiss()) {
+      router.dismissAll();
+    } else {
+      router.replace('/(tabs)');
+    }
   };
 
   const handleImportM3uFile = async () => {

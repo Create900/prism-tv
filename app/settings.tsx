@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePrismStore } from '@/store/usePrismStore';
 import { Category, SmoothMotionMode } from '@/types/iptv';
 import {
@@ -39,6 +42,7 @@ const MOTION_OPTIONS: Array<{ key: SmoothMotionMode; label: string }> = [
 
 export default function SettingsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const {
     profiles,
     activeProfileId,
@@ -182,7 +186,10 @@ export default function SettingsScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView
+      style={[styles.root, { paddingTop: Math.max(insets.top + 8, 18) }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
       <View style={styles.header}>
         <Text style={styles.title}>Ayarlar</Text>
         <Pressable
@@ -195,7 +202,10 @@ export default function SettingsScreen() {
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 48 }}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 48 + insets.bottom }}
+      >
         <Text style={styles.groupLabel}>IPTV HESAPLARI</Text>
         <View style={styles.card}>
           {profiles.map((p) => (
@@ -363,12 +373,12 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#05060B', paddingTop: 18 },
+  root: { flex: 1, backgroundColor: '#05060B' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, marginBottom: 10 },
   title: { color: '#FFFFFF', fontSize: 28, fontWeight: '800' },
   closeBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
@@ -378,10 +388,19 @@ const styles = StyleSheet.create({
   rowTitle: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '600' },
   rowSub: { color: 'rgba(255,255,255,0.52)', fontSize: 11.5, marginTop: 2 },
   lockBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
-  segRow: { flexDirection: 'row', gap: 6 },
-  segBtn: { flex: 1, height: 34, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
+  segRow: { flexDirection: 'row', gap: 8 },
+  segBtn: {
+    flex: 1,
+    minHeight: 38,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   segBtnActive: { backgroundColor: '#FFFFFF' },
-  segText: { color: 'rgba(255,255,255,0.75)', fontSize: 12, fontWeight: '700' },
+  segText: { color: 'rgba(255,255,255,0.75)', fontSize: 12, fontWeight: '700', textAlign: 'center' },
   segTextActive: { color: '#000000' },
   input: { height: 42, borderRadius: 11, paddingHorizontal: 12, backgroundColor: 'rgba(255,255,255,0.08)', color: '#FFFFFF', fontSize: 14 },
 });

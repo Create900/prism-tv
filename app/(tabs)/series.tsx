@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -32,6 +32,16 @@ export default function SeriesTabScreen() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
+  const offsetRef = useRef(0);
+  const isFetchingRef = useRef(false);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    setSelectedCat('all');
+    offsetRef.current = 0;
+    isFetchingRef.current = false;
+    requestSeqRef.current += 1;
+  }, [activeProfileId]);
 
   useEffect(() => {
     if (!activeProfileId) return;
@@ -61,26 +71,42 @@ export default function SeriesTabScreen() {
   const loadPage = useCallback(
     async (reset: boolean) => {
       if (!activeProfileId) return;
-      const offset = reset ? 0 : series.length;
-      if (reset) setLoading(true);
-      else setLoadingMore(true);
+      if (!reset && (isFetchingRef.current || !hasMore)) return;
+
+      const seq = reset ? ++requestSeqRef.current : requestSeqRef.current;
+      const offset = reset ? 0 : offsetRef.current;
+      if (reset) {
+        offsetRef.current = 0;
+        setLoading(true);
+        setLoadingMore(false);
+      } else {
+        setLoadingMore(true);
+      }
+      isFetchingRef.current = true;
+
       try {
         const page = await getStreamsPage({
           profileId: activeProfileId,
           kind: 'series',
-          categoryId: selectedCat,
+          categoryId: selectedCat === 'favs' ? undefined : selectedCat,
+          onlyFavorites: selectedCat === 'favs',
           unlockedIds: unlockedCategoryIds,
           limit: PAGE_SIZE,
           offset,
         });
+        if (seq !== requestSeqRef.current) return;
+        offsetRef.current = offset + page.length;
         setHasMore(page.length === PAGE_SIZE);
         setSeries((prev) => (reset ? page : [...prev, ...page]));
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (seq === requestSeqRef.current) {
+          isFetchingRef.current = false;
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [activeProfileId, selectedCat, unlockedCategoryIds, series.length]
+    [activeProfileId, selectedCat, unlockedCategoryIds, hasMore]
   );
 
   useEffect(() => {
@@ -106,6 +132,17 @@ export default function SeriesTabScreen() {
 
       <View style={{ height: 44 }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRail}>
+          <Pressable
+            style={[styles.pill, { flexDirection: 'row', alignItems: 'center', gap: 5 }, selectedCat === 'favs' && styles.pillActive]}
+            onPress={() => setSelectedCat('favs')}
+          >
+            <Ionicons
+              name="star"
+              size={12}
+              color={selectedCat === 'favs' ? '#000000' : '#FFD60A'}
+            />
+            <Text style={[styles.pillText, selectedCat === 'favs' && styles.pillTextActive]}>Favoriler</Text>
+          </Pressable>
           <Pressable
             style={[styles.pill, selectedCat === 'all' && styles.pillActive]}
             onPress={() => setSelectedCat('all')}
@@ -191,7 +228,7 @@ export default function SeriesTabScreen() {
             </Pressable>
           )}
           onEndReached={() => {
-            if (hasMore && !loadingMore) loadPage(false);
+            if (hasMore && !loadingMore && !isFetchingRef.current) loadPage(false);
           }}
           onEndReachedThreshold={0.4}
           ListFooterComponent={

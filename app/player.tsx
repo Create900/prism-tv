@@ -267,6 +267,8 @@ export default function PlayerScreen() {
         progressRef.current.duration,
         false
       );
+      setIsPlaying(false);
+      setNowPlaying(null);
     };
   }, []);
 

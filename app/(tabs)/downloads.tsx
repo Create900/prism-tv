@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
 import {
@@ -98,7 +99,18 @@ export default function DownloadsTabScreen() {
           { paddingTop: insets.top + 16, paddingBottom: 170 + insets.bottom },
         ]}
       >
-        <Text style={styles.title}>Çevrimdışı Arşiv</Text>
+        <View style={styles.header}>
+          <Text style={styles.title}>Çevrimdışı Arşiv</Text>
+          <Pressable
+            onPress={() => router.push('/settings')}
+            accessibilityRole="button"
+            accessibilityLabel="Ayarlar"
+          >
+            <LiquidGlassSurface style={styles.iconPill} interactive>
+              <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
+            </LiquidGlassSurface>
+          </Pressable>
+        </View>
 
         <View style={styles.storageCard}>
           <View style={styles.storageTop}>
@@ -222,7 +234,14 @@ export default function DownloadsTabScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#08090F' },
   content: { paddingHorizontal: 16 },
-  title: { color: '#FFFFFF', fontSize: 30, fontWeight: '800', marginBottom: 14 },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  title: { color: '#FFFFFF', fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
+  iconPill: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   storageCard: {
     borderRadius: 16,
     backgroundColor: 'rgba(20,22,30,0.84)',

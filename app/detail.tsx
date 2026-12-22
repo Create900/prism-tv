@@ -12,6 +12,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePrismStore } from '@/store/usePrismStore';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { getStreamById, getWatchProgressForSeries, getWatchProgressForStream } from '@/db/database';
@@ -32,6 +33,7 @@ function fmtTime(sec: number): string {
 export default function DetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const {
     profiles,
     activeProfileId,
@@ -183,12 +185,12 @@ export default function DetailScreen() {
       episodeQueue: episodes,
       seekSec: epWp && !epWp.completed && epWp.positionSec > 15 ? epWp.positionSec : 0,
     });
-    router.replace('/player');
+    router.push('/player');
   };
 
   return (
     <View style={styles.root}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 48 }}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 48 + insets.bottom }}>
         <View style={styles.hero}>
           {heroImg ? (
             <Image source={{ uri: heroImg }} style={StyleSheet.absoluteFill} contentFit="cover" />
@@ -196,7 +198,10 @@ export default function DetailScreen() {
             <View style={[StyleSheet.absoluteFill, { backgroundColor: '#14161F' }]} />
           )}
           <LinearGradient colors={['rgba(0,0,0,0.35)', 'transparent', '#05060B']} style={StyleSheet.absoluteFill} />
-          <Pressable style={styles.closeWrap} onPress={() => router.back()}>
+          <Pressable
+            style={[styles.closeWrap, { top: Math.max(insets.top + 8, 18), right: Math.max(insets.right + 16, 16) }]}
+            onPress={() => router.back()}
+          >
             <LiquidGlassSurface style={styles.closeBtn} interactive>
               <Ionicons name="close" size={18} color="#FFFFFF" />
             </LiquidGlassSurface>
@@ -241,7 +246,7 @@ export default function DetailScreen() {
                   setNowPlaying(item, {
                     seekSec: progress && !progress.completed ? progress.positionSec : 0,
                   });
-                  router.replace('/player');
+                  router.push('/player');
                 }}
               >
                 <Ionicons name="play" size={18} color="#000000" />
