@@ -8,11 +8,15 @@ public final class PrismVlcModule: Module {
       Events("onLoad", "onError", "onProgress", "onTracksLoaded")
 
       Prop("sourceUrl") { (view: PrismVlcView, url: String) in
-        view.setSource(url: url, userAgent: nil)
+        view.setSourceUrl(url)
       }
 
       Prop("userAgent") { (view: PrismVlcView, ua: String) in
         view.setUserAgent(ua)
+      }
+
+      Prop("httpHeaders") { (view: PrismVlcView, headers: [String: String]?) in
+        view.setHttpHeaders(headers)
       }
 
       Prop("paused") { (view: PrismVlcView, paused: Bool) in
@@ -31,6 +35,10 @@ public final class PrismVlcModule: Module {
         view.setSmoothMotion(enabled)
       }
 
+      Prop("smoothMotionMode") { (view: PrismVlcView, mode: String) in
+        view.setSmoothMotionMode(mode)
+      }
+
       Prop("externalSubtitleUri") { (view: PrismVlcView, uri: String?) in
         view.setExternalSubtitle(uri)
       }
@@ -47,13 +55,19 @@ public final class PrismVlcModule: Module {
         view.setSubtitleTrackIndex(index)
       }
 
-      AsyncFunction("seekTo") { (view: PrismVlcView, seconds: Double) in
-        view.seekTo(seconds: seconds)
+      OnViewDidUpdateProps { (view: PrismVlcView) in
+        view.onPropsUpdated()
       }
 
-      AsyncFunction("takeSnapshot") { (view: PrismVlcView, path: String) -> Bool in
-        return view.takeSnapshot(to: path)
-      }
+      AsyncFunction("seekTo") { (view: PrismVlcView, seconds: Double) in
+        view.seekTo(seconds: seconds)
+      }.runOnQueue(.main)
+
+      AsyncFunction("takeSnapshot") { (view: PrismVlcView, path: String, promise: Promise) in
+        view.takeSnapshot(to: path) { success in
+          promise.resolve(success)
+        }
+      }.runOnQueue(.main)
     }
   }
 }

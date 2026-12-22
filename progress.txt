@@ -1,0 +1,1 @@
+- [Görev 1] PrismVlcView/Module Swift tamiri (AVAudioSession, OnViewDidUpdateProps, hasEmittedLoad, arka plan stopQueue, NaN/main-queue, Windows-1254/UTF-8, async takeSnapshot), OpenSubtitles demo verisi kaldırma ve yadif2x varsayılanı kapatma tamamlandı; `npx.cmd tsc --noEmit` 0 hata.

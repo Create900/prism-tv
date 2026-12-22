@@ -1,18 +1,32 @@
+import AVFoundation
 import ExpoModulesCore
-import UIKit
 import MobileVLCKit
+import UIKit
 
 public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
+  private static let stopQueue = DispatchQueue(label: "com.karab.prismtv.vlc.stop", qos: .userInitiated)
+  private static let snapshotQueue = DispatchQueue(label: "com.karab.prismtv.vlc.snapshot", qos: .utility)
+
   private let drawableView = UIView()
   private var player: VLCMediaPlayer?
+
   private var currentUrl: String = ""
+  private var pendingSourceUrl: String = ""
   private var currentUserAgent: String = "VLC/3.0.20 LibVLC"
-  private var deinterlaceYadif2x: Bool = true
-  private var smoothMotion: Bool = true
+  private var currentHttpHeaders: [String: String] = [:]
+  private var needsPlaybackRestart: Bool = false
+
+  private var deinterlaceYadif2x: Bool = false
+  private var smoothMotionMode: String = "smooth60"
   private var isPausedState: Bool = false
   private var isMutedState: Bool = false
+  private var wasPlayingBeforeInterruption: Bool = false
   private var pendingSubtitleUri: String?
-  private var hasReportedTracks: Bool = false
+  private var pendingSubtitleDelayMs: Int = 0
+
+  private var hasEmittedLoad: Bool = false
+  private var lastReportedAudioCount: Int = 0
+  private var lastReportedSubCount: Int = 0
   private var lastProgressEmit: TimeInterval = 0
 
   let onLoad = EventDispatcher()
@@ -28,6 +42,12 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
     drawableView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     drawableView.frame = bounds
     addSubview(drawableView)
+    registerAudioSessionObservers()
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+    stopPlayer()
   }
 
   public override func layoutSubviews() {
@@ -40,34 +60,62 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
     super.removeFromSuperview()
   }
 
-  func setSource(url: String, userAgent: String?) {
-    if let ua = userAgent, !ua.isEmpty {
-      currentUserAgent = ua
+  // MARK: - Prop Setters (committed in onPropsUpdated)
+
+  func setSourceUrl(_ url: String) {
+    if url != pendingSourceUrl {
+      pendingSourceUrl = url
+      needsPlaybackRestart = true
     }
-    guard !url.isEmpty, url != currentUrl else { return }
-    currentUrl = url
-    startPlayback()
   }
 
   func setUserAgent(_ ua: String) {
-    guard !ua.isEmpty else { return }
-    currentUserAgent = ua
+    let trimmed = ua.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, trimmed != currentUserAgent else { return }
+    currentUserAgent = trimmed
+    if !pendingSourceUrl.isEmpty {
+      needsPlaybackRestart = true
+    }
+  }
+
+  func setHttpHeaders(_ headers: [String: String]?) {
+    let next = headers ?? [:]
+    if next != currentHttpHeaders {
+      currentHttpHeaders = next
+      if !pendingSourceUrl.isEmpty {
+        needsPlaybackRestart = true
+      }
+    }
+  }
+
+  func onPropsUpdated() {
+    guard needsPlaybackRestart else { return }
+    needsPlaybackRestart = false
+
+    guard !pendingSourceUrl.isEmpty else {
+      currentUrl = ""
+      stopPlayer()
+      return
+    }
+
+    currentUrl = pendingSourceUrl
+    startPlayback()
   }
 
   func setDeinterlaceYadif2x(_ enabled: Bool) {
     let changed = deinterlaceYadif2x != enabled
     deinterlaceYadif2x = enabled
     if changed, let p = player {
-      if enabled {
-        p.setDeinterlaceFilter("yadif2x")
-      } else {
-        p.setDeinterlaceFilter(nil)
-      }
+      p.setDeinterlaceFilter(enabled ? "yadif2x" : nil)
     }
   }
 
   func setSmoothMotion(_ enabled: Bool) {
-    smoothMotion = enabled
+    smoothMotionMode = enabled ? "smooth60" : "off"
+  }
+
+  func setSmoothMotionMode(_ mode: String) {
+    smoothMotionMode = mode
   }
 
   func setPaused(_ paused: Bool) {
@@ -76,6 +124,7 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
     if paused {
       p.pause()
     } else {
+      configureAudioSession()
       p.play()
     }
   }
@@ -95,6 +144,7 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
   }
 
   func setSubtitleDelayMs(_ ms: Int) {
+    pendingSubtitleDelayMs = ms
     // VLC uses microseconds
     player?.currentVideoSubTitleDelay = ms * 1000
   }
@@ -108,33 +158,127 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
   }
 
   func seekTo(seconds: Double) {
-    guard let p = player else { return }
-    let ms = Int32(max(0, seconds * 1000.0))
-    p.time = VLCTime(int: ms)
+    guard let p = player, seconds.isFinite, !seconds.isNaN else { return }
+    let clampedMs = max(0.0, min(seconds * 1000.0, Double(Int32.max)))
+    p.time = VLCTime(int: Int32(clampedMs))
   }
 
-  func takeSnapshot(to path: String) -> Bool {
-    guard let p = player else { return false }
+  func takeSnapshot(to path: String, completion: @escaping (Bool) -> Void) {
+    guard let p = player, !path.isEmpty else {
+      completion(false)
+      return
+    }
+    let fileManager = FileManager.default
+    if fileManager.fileExists(atPath: path) {
+      try? fileManager.removeItem(atPath: path)
+    }
     p.saveVideoSnapshot(at: path, withWidth: 640, andHeight: 360)
-    return FileManager.default.fileExists(atPath: path)
+
+    PrismVlcView.snapshotQueue.async {
+      for _ in 0..<16 {
+        if let attrs = try? fileManager.attributesOfItem(atPath: path),
+           let size = attrs[.size] as? NSNumber,
+           size.intValue > 0 {
+          DispatchQueue.main.async { completion(true) }
+          return
+        }
+        Thread.sleep(forTimeInterval: 0.05)
+      }
+      DispatchQueue.main.async { completion(false) }
+    }
   }
+
+  // MARK: - Audio Session
+
+  private func configureAudioSession() {
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playback, mode: .moviePlayback, options: [.allowAirPlay])
+    try? session.setActive(true)
+  }
+
+  private func registerAudioSessionObservers() {
+    let nc = NotificationCenter.default
+    nc.addObserver(
+      self,
+      selector: #selector(handleAudioInterruption(_:)),
+      name: AVAudioSession.interruptionNotification,
+      object: AVAudioSession.sharedInstance()
+    )
+    nc.addObserver(
+      self,
+      selector: #selector(handleRouteChange(_:)),
+      name: AVAudioSession.routeChangeNotification,
+      object: AVAudioSession.sharedInstance()
+    )
+  }
+
+  @objc private func handleAudioInterruption(_ notification: Notification) {
+    guard let info = notification.userInfo,
+          let typeVal = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+          let type = AVAudioSession.InterruptionType(rawValue: typeVal) else { return }
+
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, let p = self.player else { return }
+      switch type {
+      case .began:
+        self.wasPlayingBeforeInterruption = p.isPlaying
+        if p.isPlaying {
+          p.pause()
+        }
+      case .ended:
+        let optVal = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+        let options = AVAudioSession.InterruptionOptions(rawValue: optVal)
+        if options.contains(.shouldResume), self.wasPlayingBeforeInterruption, !self.isPausedState {
+          self.configureAudioSession()
+          p.play()
+        }
+        self.wasPlayingBeforeInterruption = false
+      @unknown default:
+        break
+      }
+    }
+  }
+
+  @objc private func handleRouteChange(_ notification: Notification) {
+    guard let info = notification.userInfo,
+          let reasonVal = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
+          let reason = AVAudioSession.RouteChangeReason(rawValue: reasonVal) else { return }
+
+    if reason == .oldDeviceUnavailable {
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self, let p = self.player, p.isPlaying else { return }
+        self.isPausedState = true
+        p.pause()
+      }
+    }
+  }
+
+  // MARK: - Playback Lifecycle
 
   private func startPlayback() {
     stopPlayer()
-    hasReportedTracks = false
+    hasEmittedLoad = false
+    lastReportedAudioCount = 0
+    lastReportedSubCount = 0
+    lastProgressEmit = 0
 
     guard let mediaURL = URL(string: currentUrl) else {
       onError(["message": "Geçersiz yayın adresi: \(currentUrl)"])
       return
     }
 
+    configureAudioSession()
+
+    let resolvedUa = currentHttpHeaders["User-Agent"] ?? currentHttpHeaders["X-User-Agent"] ?? currentUserAgent
     var options: [String] = [
       "--network-caching=1500",
       "--live-caching=1000",
       "--file-caching=1500",
       "--http-reconnect",
       "--avcodec-hw=any",
-      "--http-user-agent=\(currentUserAgent)"
+      "--http-user-agent=\(resolvedUa)",
+      "--subsdec-encoding=Windows-1254",
+      "--subsdec-autodetect-utf8"
     ]
 
     if deinterlaceYadif2x {
@@ -142,10 +286,13 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
       options.append("--deinterlace-mode=yadif2x")
     }
 
-    if smoothMotion {
-      options.append("--clock-jitter=0")
+    if smoothMotionMode == "smooth60" {
       options.append("--avcodec-skip-frame=0")
       options.append("--avcodec-skip-idct=0")
+    } else if smoothMotionMode == "cinema120" {
+      options.append("--avcodec-skip-frame=0")
+      options.append("--avcodec-skip-idct=0")
+      options.append("--clock-synchro=0")
     }
 
     let vlcPlayer = VLCMediaPlayer(options: options)
@@ -153,13 +300,27 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
     vlcPlayer.drawable = drawableView
 
     let media = VLCMedia(url: mediaURL)
-    media.addOption(":http-user-agent=\(currentUserAgent)")
+    media.addOption(":http-user-agent=\(resolvedUa)")
+    media.addOption(":subsdec-encoding=Windows-1254")
+    media.addOption(":subsdec-autodetect-utf8")
+
+    if let referer = currentHttpHeaders["Referer"] ?? currentHttpHeaders["referer"] {
+      media.addOption(":http-referrer=\(referer)")
+    }
+    if let cookie = currentHttpHeaders["Cookie"] ?? currentHttpHeaders["cookie"] {
+      media.addOption(":http-cookie=\(cookie)")
+    }
+
     if deinterlaceYadif2x {
       media.addOption(":deinterlace=1")
       media.addOption(":deinterlace-mode=yadif2x")
     }
+
     vlcPlayer.media = media
     vlcPlayer.audio?.isMuted = isMutedState
+    if pendingSubtitleDelayMs != 0 {
+      vlcPlayer.currentVideoSubTitleDelay = pendingSubtitleDelayMs * 1000
+    }
 
     player = vlcPlayer
     if !isPausedState {
@@ -174,22 +335,32 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
   }
 
   private func stopPlayer() {
-    if let p = player {
-      p.delegate = nil
+    guard let p = player else { return }
+    player = nil
+    p.delegate = nil
+    p.drawable = nil
+    PrismVlcView.stopQueue.async {
       p.stop()
-      p.drawable = nil
-      player = nil
     }
   }
+
+  // MARK: - VLCMediaPlayerDelegate
 
   public func mediaPlayerStateChanged(_ aNotification: Notification) {
     guard let p = player else { return }
     switch p.state {
     case .playing:
-      onLoad(["engine": "VLCKit", "yadif2x": deinterlaceYadif2x])
+      if !hasEmittedLoad {
+        hasEmittedLoad = true
+        onLoad(["engine": "VLCKit", "yadif2x": deinterlaceYadif2x])
+      }
       if deinterlaceYadif2x {
         p.setDeinterlaceFilter("yadif2x")
       }
+      if pendingSubtitleDelayMs != 0 {
+        p.currentVideoSubTitleDelay = pendingSubtitleDelayMs * 1000
+      }
+      p.audio?.isMuted = isMutedState
       applyPendingSubtitle()
       emitTracksIfReady()
     case .error:
@@ -214,14 +385,18 @@ public final class PrismVlcView: ExpoView, VLCMediaPlayerDelegate {
   }
 
   private func emitTracksIfReady() {
-    guard !hasReportedTracks, let p = player else { return }
+    guard let p = player else { return }
     let audioNames = (p.audioTrackNames as? [String]) ?? []
     let audioIndexes = (p.audioTrackIndexes as? [NSNumber]) ?? []
     let subNames = (p.videoSubTitlesNames as? [String]) ?? []
     let subIndexes = (p.videoSubTitlesIndexes as? [NSNumber]) ?? []
 
     if audioNames.isEmpty && subNames.isEmpty { return }
-    hasReportedTracks = true
+    if audioNames.count == lastReportedAudioCount && subNames.count == lastReportedSubCount {
+      return
+    }
+    lastReportedAudioCount = audioNames.count
+    lastReportedSubCount = subNames.count
 
     var audioTracks: [[String: Any]] = []
     for (idx, name) in audioNames.enumerated() {

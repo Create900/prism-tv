@@ -10,10 +10,12 @@ export interface VlcTrack {
 export interface PrismVlcViewProps extends ViewProps {
   sourceUrl: string;
   userAgent?: string;
+  httpHeaders?: Record<string, string>;
   paused?: boolean;
   muted?: boolean;
   deinterlaceYadif2x?: boolean;
   smoothMotion?: boolean;
+  smoothMotionMode?: 'off' | 'smooth60' | 'cinema120';
   externalSubtitleUri?: string | null;
   subtitleDelayMs?: number;
   audioTrackIndex?: number;

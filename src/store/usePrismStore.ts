@@ -93,7 +93,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   multiviewIds: [],
   multiviewAudioIdx: 0,
 
-  yadif2xEnabled: true,
+  yadif2xEnabled: false,
   smoothMotionMode: 'smooth60',
   liveFormat: 'ts',
   userAgent: 'VLC/3.0.20 LibVLC',
@@ -107,7 +107,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
           listFavoriteIds(),
           listDownloads(),
           getPref('activeProfileId', ''),
-          getPref('yadif2xEnabled', '1'),
+          getPref('yadif2xEnabled', '0'),
           getPref('smoothMotionMode', 'smooth60'),
           getPref('liveFormat', 'ts'),
           getPref('userAgent', 'VLC/3.0.20 LibVLC'),

@@ -26,6 +26,7 @@ export default function PlayerScreen() {
   const vlcRef = useRef<PrismVlcViewRef>(null);
   const progressRef = useRef({ currentTime: 0, duration: 0 });
   const lastSavedRef = useRef(0);
+  const didInitialSeekRef = useRef<string | null>(null);
 
   const {
     nowPlaying,
@@ -104,16 +105,40 @@ export default function PlayerScreen() {
     );
   }
 
+  useEffect(() => {
+    setAudioTracks([]);
+    setSubTracks([]);
+    setAudioIdx(undefined);
+    setSubIdx(undefined);
+    setSubResults([]);
+  }, [nowPlaying?.id]);
+
   const handleEngineFallback = () => {
     setActiveEngine(getFallbackEngine(activeEngine));
+  };
+
+  const buildSubtitleQuery = (rawTitle: string): string => {
+    const epMatch = rawTitle.match(/^(.+?)\s*·\s*S(\d+)\s*B(\d+)/i);
+    if (epMatch) {
+      const title = epMatch[1].trim();
+      const s = epMatch[2].padStart(2, '0');
+      const e = epMatch[3].padStart(2, '0');
+      return `${title} S${s}E${e}`;
+    }
+    return rawTitle.replace(/\s*\(\d{4}\)\s*$/, '').trim();
   };
 
   const handleOpenSubtitles = async () => {
     setSubPanelOpen(true);
     setZappingOpen(false);
+    if (!openSubtitlesApiKey.trim()) {
+      setSubResults([]);
+      setSubLoading(false);
+      return;
+    }
     setSubLoading(true);
     try {
-      const list = await searchOpenSubtitles(nowPlaying.name, openSubtitlesApiKey);
+      const list = await searchOpenSubtitles(buildSubtitleQuery(nowPlaying.name), openSubtitlesApiKey);
       setSubResults(list);
     } catch (e: any) {
       Alert.alert('OpenSubtitles', e?.message || 'Altyazı araması başarısız.');
@@ -167,12 +192,14 @@ export default function PlayerScreen() {
           paused={!isPlaying}
           deinterlaceYadif2x={yadif2xEnabled}
           smoothMotion={smoothMotionMode !== 'off'}
+          smoothMotionMode={smoothMotionMode}
           externalSubtitleUri={externalSubtitleUri}
           subtitleDelayMs={subtitleDelayMs}
           audioTrackIndex={audioIdx}
           subtitleTrackIndex={subIdx}
           onLoad={() => {
-            if (resumeSeekSec > 10) {
+            if (resumeSeekSec > 10 && didInitialSeekRef.current !== nowPlaying.id) {
+              didInitialSeekRef.current = nowPlaying.id;
               vlcRef.current?.seekTo(resumeSeekSec).catch(() => {});
             }
           }}
@@ -377,8 +404,14 @@ export default function PlayerScreen() {
             </View>
 
             <Text style={styles.secLbl}>OPENSUBTITLES</Text>
-            {subLoading ? (
+            {!openSubtitlesApiKey.trim() ? (
+              <Text style={styles.zapEpg}>
+                Altyazı aramak için Ayarlar &gt; OpenSubtitles bölümünden API anahtarı girin.
+              </Text>
+            ) : subLoading ? (
               <Text style={styles.zapEpg}>Aranıyor...</Text>
+            ) : subResults.length === 0 ? (
+              <Text style={styles.zapEpg}>Eşleşen altyazı bulunamadı.</Text>
             ) : (
               subResults.map((r) => (
                 <Pressable key={r.id} style={styles.zapRow} onPress={() => handlePickSubtitle(r)}>

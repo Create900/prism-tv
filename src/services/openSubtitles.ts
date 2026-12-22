@@ -9,24 +9,7 @@ export async function searchOpenSubtitles(
   languages: string[] = ['tr', 'en']
 ): Promise<OpenSubtitleResult[]> {
   if (!apiKey.trim()) {
-    return [
-      {
-        id: 'demo-tr-1',
-        fileId: 1001,
-        language: 'Türkçe (TR)',
-        release: `${query.replace(/\s+/g, '.')}.2160p.WEB-DL-TR.srt`,
-        downloadCount: 18420,
-        matchScore: '%99 Uyumlu (Demo)',
-      },
-      {
-        id: 'demo-tr-2',
-        fileId: 1002,
-        language: 'Türkçe (TR)',
-        release: `${query.replace(/\s+/g, '.')}.1080p.BluRay.REMUX-TR.srt`,
-        downloadCount: 9140,
-        matchScore: '%96 Uyumlu (Demo)',
-      },
-    ];
+    return [];
   }
 
   const params = new URLSearchParams({
