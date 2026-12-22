@@ -540,11 +540,14 @@ public final class PrismVlcView: ExpoView {
     let rawBitrate = max(media?.inputBitrate ?? 0, media?.demuxBitrate ?? 0)
     let bitrateKbps = max(0, Int((rawBitrate * 8000.0).rounded()))
     let lostPictures = max(0, Int(media?.numberOfLostPictures ?? 0))
-    let displayed = media?.numberOfDisplayedPictures ?? 0
+    let displayed = Int32(media?.numberOfDisplayedPictures ?? 0)
 
     var fps = 0
     if lastDisplayedTime > 0 && now > lastDisplayedTime && displayed >= lastDisplayedPictures {
-      fps = max(0, Int((Double(displayed - lastDisplayedPictures) / (now - lastDisplayedTime)).rounded()))
+      let deltaPics = Double(displayed - lastDisplayedPictures)
+      let deltaTime = now - lastDisplayedTime
+      let computedFps = (deltaPics / deltaTime).rounded()
+      fps = max(0, Int(computedFps))
     }
     lastDisplayedPictures = displayed
     lastDisplayedTime = now
