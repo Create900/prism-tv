@@ -2,11 +2,13 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { LiquidGlassContainer, LiquidGlassSurface } from './LiquidGlassSurface';
 import { usePrismStore } from '@/store/usePrismStore';
+import { PRISM_COLORS, PRISM_SPECTRUM_GRADIENT } from '@/theme/prismTheme';
 
 const TABS = [
   { href: '/' as const, label: 'Canlı', icon: 'tv-outline' as const, activeIcon: 'tv' as const },
@@ -34,7 +36,10 @@ export function SpatialSplitDock() {
           <View style={styles.miniRow}>
             <Pressable
               style={styles.miniMain}
-              onPress={() => router.push('/player')}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                router.push('/player');
+              }}
               accessibilityLabel={`${nowPlaying.name} oynatıcısını aç`}
             >
               {nowPlaying.logoUrl || nowPlaying.backdropUrl ? (
@@ -45,7 +50,7 @@ export function SpatialSplitDock() {
                 />
               ) : (
                 <View style={[styles.miniThumb, styles.miniThumbPlaceholder]}>
-                  <Ionicons name="tv" size={16} color="rgba(255,255,255,0.6)" />
+                  <Ionicons name="tv" size={16} color={PRISM_COLORS.textPrimary} />
                 </View>
               )}
               <View style={styles.miniMeta}>
@@ -57,13 +62,35 @@ export function SpatialSplitDock() {
                 </Text>
               </View>
             </Pressable>
-            <Pressable style={styles.miniIconBtn} onPress={() => setIsPlaying(!isPlaying)}>
+            <Pressable
+              style={styles.miniIconBtn}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                setIsPlaying(!isPlaying);
+              }}
+              accessibilityLabel={isPlaying ? 'Duraklat' : 'Oynat'}
+            >
               <Ionicons name={isPlaying ? 'pause' : 'play'} size={18} color="#FFFFFF" />
             </Pressable>
-            <Pressable style={styles.miniIconBtn} onPress={() => setNowPlaying(null)}>
-              <Ionicons name="close" size={18} color="rgba(255,255,255,0.75)" />
+            <Pressable
+              style={styles.miniIconBtn}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                setNowPlaying(null);
+              }}
+              accessibilityLabel="Mini oynatıcıyı kapat"
+            >
+              <Ionicons name="close" size={18} color="rgba(255,255,255,0.82)" />
             </Pressable>
           </View>
+          <LinearGradient
+            colors={[...PRISM_SPECTRUM_GRADIENT]}
+            locations={[0, 0.35, 0.68, 1]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.miniSpectrumLine}
+            pointerEvents="none"
+          />
         </LiquidGlassSurface>
       ) : null}
 
@@ -85,9 +112,18 @@ export function SpatialSplitDock() {
                   <Ionicons
                     name={active ? t.activeIcon : t.icon}
                     size={20}
-                    color={active ? '#FFFFFF' : 'rgba(255,255,255,0.62)'}
+                    color={active ? PRISM_COLORS.iconActive : PRISM_COLORS.iconInactive}
                   />
                   <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{t.label}</Text>
+                  {active ? (
+                    <LinearGradient
+                      colors={[...PRISM_SPECTRUM_GRADIENT]}
+                      locations={[0, 0.34, 0.68, 1]}
+                      start={{ x: 0, y: 0.5 }}
+                      end={{ x: 1, y: 0.5 }}
+                      style={styles.activeSpectrumBeam}
+                    />
+                  ) : null}
                 </Pressable>
               );
             })}
@@ -114,22 +150,57 @@ export function SpatialSplitDock() {
 
 const styles = StyleSheet.create({
   dockHost: { position: 'absolute', left: 14, right: 14, gap: 10, zIndex: 40 },
-  miniAccessory: { height: 56, borderRadius: 20, justifyContent: 'center' },
+  miniAccessory: { height: 58, borderRadius: 20, justifyContent: 'center' },
   miniRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, gap: 6 },
   miniMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  miniThumb: { width: 54, height: 38, borderRadius: 10, backgroundColor: '#111218' },
+  miniThumb: {
+    width: 54,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: PRISM_COLORS.prismSurface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.crystalBorder,
+  },
   miniThumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   miniMeta: { flex: 1 },
-  miniTitle: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  miniSub: { color: 'rgba(255,255,255,0.68)', fontSize: 11, marginTop: 1 },
+  miniTitle: { color: PRISM_COLORS.textPrimary, fontSize: 13, fontWeight: '700' },
+  miniSub: { color: PRISM_COLORS.textSecondary, fontSize: 11, marginTop: 1 },
   miniIconBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  miniSpectrumLine: {
+    position: 'absolute',
+    left: 18,
+    right: 18,
+    bottom: 0,
+    height: 1.5,
+    opacity: 0.72,
+    borderRadius: 1,
+  },
   splitRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  mainCapsule: { flex: 1, height: 60, borderRadius: 30 },
-  tabsGrid: { flex: 1, flexDirection: 'row', alignItems: 'center', padding: 5, gap: 2 },
-  tabBtn: { flex: 1, height: '100%', borderRadius: 25, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  tabBtnActive: { backgroundColor: 'rgba(255,255,255,0.16)' },
-  tabLabel: { color: 'rgba(255,255,255,0.62)', fontSize: 10, fontWeight: '600' },
-  tabLabelActive: { color: '#FFFFFF' },
-  searchOrb: { width: 60, height: 60, borderRadius: 30 },
+  mainCapsule: { flex: 1, height: 62, borderRadius: 31 },
+  tabsGrid: { flex: 1, flexDirection: 'row', alignItems: 'center', padding: 5, gap: 3 },
+  tabBtn: {
+    flex: 1,
+    height: '100%',
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    overflow: 'hidden',
+  },
+  tabBtnActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  tabLabel: { color: PRISM_COLORS.iconInactive, fontSize: 10, fontWeight: '600' },
+  tabLabelActive: { color: PRISM_COLORS.textPrimary, fontWeight: '700' },
+  activeSpectrumBeam: {
+    position: 'absolute',
+    bottom: 3,
+    width: 24,
+    height: 2.2,
+    borderRadius: 2,
+  },
+  searchOrb: { width: 62, height: 62, borderRadius: 31 },
   orbInner: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 });

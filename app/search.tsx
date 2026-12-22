@@ -13,8 +13,11 @@ import { FlashList } from '@shopify/flash-list';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
 import { searchStreamsFTS } from '@/db/database';
+import { PRISM_CARD_STYLE, PRISM_COLORS, PRISM_CRYSTAL_FACET_BORDER } from '@/theme/prismTheme';
 import { StreamItem } from '@/types/iptv';
 
 export default function SearchScreen() {
@@ -56,25 +59,34 @@ export default function SearchScreen() {
       style={[styles.root, { paddingTop: Math.max(insets.top + 8, 18) }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <SpatialBackdrop />
       <View style={styles.header}>
         <Text style={styles.title}>Arama</Text>
-        <Pressable onPress={() => router.back()} style={styles.closeBtn}>
-          <Ionicons name="close" size={20} color="#FFFFFF" />
+        <Pressable onPress={() => router.back()} accessibilityLabel="Aramayı kapat">
+          <LiquidGlassSurface style={styles.closeBtn} interactive>
+            <Ionicons name="close" size={20} color="#FFFFFF" />
+          </LiquidGlassSurface>
         </Pressable>
       </View>
 
       <View style={styles.inputBox}>
-        <Ionicons name="search" size={18} color="rgba(255,255,255,0.55)" />
+        <Ionicons name="search" size={18} color="#FFFFFF" />
         <TextInput
           style={styles.input}
           placeholder="Kanal, film veya dizi ara..."
-          placeholderTextColor="rgba(255,255,255,0.45)"
+          placeholderTextColor={PRISM_COLORS.textMuted}
           value={query}
           onChangeText={setQuery}
           autoFocus
           autoCorrect={false}
         />
-        {loading ? <ActivityIndicator size="small" color="#FFFFFF" /> : null}
+        {loading ? (
+          <ActivityIndicator size="small" color="#FFFFFF" />
+        ) : query.length > 0 ? (
+          <Pressable onPress={() => setQuery('')} accessibilityLabel="Temizle">
+            <Ionicons name="close-circle" size={18} color={PRISM_COLORS.textSecondary} />
+          </Pressable>
+        ) : null}
       </View>
 
       {query.trim().length > 0 && !loading && results.length === 0 ? (
@@ -121,10 +133,10 @@ export default function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#05060B' },
+  root: { flex: 1, backgroundColor: PRISM_COLORS.oledBlack },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, marginBottom: 12 },
-  title: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
-  closeBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
+  title: { color: PRISM_COLORS.textPrimary, fontSize: 24, fontWeight: '800', letterSpacing: -0.4 },
+  closeBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -132,22 +144,30 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginBottom: 14,
     paddingHorizontal: 14,
-    height: 46,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.09)',
+    height: 48,
+    borderRadius: 16,
+    ...PRISM_CARD_STYLE,
   },
-  input: { flex: 1, color: '#FFFFFF', fontSize: 15 },
-  emptyText: { color: 'rgba(255,255,255,0.55)', fontSize: 14, textAlign: 'center', marginTop: 32 },
+  input: { flex: 1, color: PRISM_COLORS.textPrimary, fontSize: 15 },
+  emptyText: { color: PRISM_COLORS.textSecondary, fontSize: 14, textAlign: 'center', marginTop: 32 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
-    marginBottom: 6,
-    borderRadius: 13,
-    backgroundColor: '#111218',
+    marginBottom: 8,
+    borderRadius: 15,
+    ...PRISM_CARD_STYLE,
     gap: 12,
   },
-  iconWrap: { width: 34, height: 34, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
-  rowTitle: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '600' },
-  rowSub: { color: 'rgba(255,255,255,0.55)', fontSize: 12, marginTop: 1 },
+  iconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: PRISM_COLORS.prismElevated,
+    ...PRISM_CRYSTAL_FACET_BORDER,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowTitle: { color: PRISM_COLORS.textPrimary, fontSize: 14.5, fontWeight: '700' },
+  rowSub: { color: PRISM_COLORS.textSecondary, fontSize: 12, marginTop: 1 },
 });

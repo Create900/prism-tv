@@ -15,7 +15,10 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
+import { PRISM_CARD_STYLE, PRISM_COLORS, PRISM_CRYSTAL_FACET_BORDER } from '@/theme/prismTheme';
 import { Category, SmoothMotionMode } from '@/types/iptv';
 import {
   deleteProfileAndData,
@@ -190,15 +193,17 @@ export default function SettingsScreen() {
       style={[styles.root, { paddingTop: Math.max(insets.top + 8, 18) }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
+      <SpatialBackdrop />
       <View style={styles.header}>
         <Text style={styles.title}>Ayarlar</Text>
         <Pressable
           onPress={() => router.back()}
-          style={styles.closeBtn}
           accessibilityRole="button"
           accessibilityLabel="Ayarları kapat"
         >
-          <Ionicons name="close" size={20} color="#FFFFFF" />
+          <LiquidGlassSurface style={styles.closeBtn} interactive>
+            <Ionicons name="close" size={20} color="#FFFFFF" />
+          </LiquidGlassSurface>
         </Pressable>
       </View>
 
@@ -378,29 +383,55 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#05060B' },
+  root: { flex: 1, backgroundColor: PRISM_COLORS.oledBlack },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, marginBottom: 10 },
-  title: { color: '#FFFFFF', fontSize: 28, fontWeight: '800' },
-  closeBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
-  groupLabel: { color: 'rgba(255,255,255,0.48)', fontSize: 11.5, fontWeight: '700', marginTop: 18, marginBottom: 7, marginLeft: 4 },
-  card: { borderRadius: 16, backgroundColor: '#111218', overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.12)' },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.08)', gap: 10 },
-  rowTitle: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '600' },
-  rowSub: { color: 'rgba(255,255,255,0.52)', fontSize: 11.5, marginTop: 2 },
-  lockBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
+  title: { color: PRISM_COLORS.textPrimary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
+  closeBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  groupLabel: { color: PRISM_COLORS.textMuted, fontSize: 11.5, fontWeight: '700', marginTop: 18, marginBottom: 7, marginLeft: 4 },
+  card: { borderRadius: 18, ...PRISM_CARD_STYLE, overflow: 'hidden' },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: PRISM_COLORS.crystalBorderSubtle,
+    gap: 10,
+  },
+  rowTitle: { color: PRISM_COLORS.textPrimary, fontSize: 14.5, fontWeight: '600' },
+  rowSub: { color: PRISM_COLORS.textSecondary, fontSize: 11.5, marginTop: 2 },
+  lockBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: PRISM_COLORS.prismElevated,
+    ...PRISM_CRYSTAL_FACET_BORDER,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   segRow: { flexDirection: 'row', gap: 8 },
   segBtn: {
     flex: 1,
     minHeight: 38,
     paddingHorizontal: 8,
     paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 11,
+    backgroundColor: PRISM_COLORS.prismElevated,
+    ...PRISM_CRYSTAL_FACET_BORDER,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  segBtnActive: { backgroundColor: '#FFFFFF' },
-  segText: { color: 'rgba(255,255,255,0.75)', fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  segBtnActive: { backgroundColor: '#FFFFFF', borderColor: '#FFFFFF' },
+  segText: { color: PRISM_COLORS.textSecondary, fontSize: 12, fontWeight: '700', textAlign: 'center' },
   segTextActive: { color: '#000000' },
-  input: { height: 42, borderRadius: 11, paddingHorizontal: 12, backgroundColor: 'rgba(255,255,255,0.08)', color: '#FFFFFF', fontSize: 14 },
+  input: {
+    height: 42,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    backgroundColor: PRISM_COLORS.prismElevated,
+    ...PRISM_CRYSTAL_FACET_BORDER,
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 14,
+  },
 });

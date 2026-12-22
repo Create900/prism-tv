@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  Easing,
   GestureResponderEvent,
   LayoutChangeEvent,
   Platform,
@@ -22,6 +24,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { PrismVlcView, PrismVlcViewRef, VlcTrack } from '../modules/prism-vlc';
 import { LiquidGlassContainer, LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { usePrismStore } from '@/store/usePrismStore';
+import { PRISM_COLORS, PRISM_SPECTRUM_GRADIENT } from '@/theme/prismTheme';
 import { getFallbackEngine } from '@/services/streamRouter';
 import { saveWatchProgress } from '@/db/database';
 import { resolveStalkerPlayback } from '@/providers/stalkerAdapter';
@@ -107,6 +110,30 @@ export default function PlayerScreen() {
   const [subIdx, setSubIdx] = useState<number | undefined>(undefined);
   const [subResults, setSubResults] = useState<OpenSubtitleResult[]>([]);
   const [subLoading, setSubLoading] = useState(false);
+
+  const bufferSpin = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!isBuffering) {
+      bufferSpin.stopAnimation();
+      return;
+    }
+    bufferSpin.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(bufferSpin, {
+        toValue: 1,
+        duration: 1400,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isBuffering, bufferSpin]);
+
+  const bufferRotate = bufferSpin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
 
   const isStalkerStream = Boolean(
     nowPlaying && (activeProfile?.type === 'stalker' || nowPlaying.id.includes('_stk_'))
@@ -504,7 +531,20 @@ export default function PlayerScreen() {
 
       {isBuffering ? (
         <View style={styles.bufferOverlay} pointerEvents="none">
-          <ActivityIndicator size="large" color="#FFFFFF" />
+          <LiquidGlassSurface style={styles.bufferPill}>
+            <View style={styles.bufferInner}>
+              <Animated.View style={[styles.prismRingWrap, { transform: [{ rotate: bufferRotate }] }]}>
+                <LinearGradient
+                  colors={[...PRISM_SPECTRUM_GRADIENT]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.prismRingGrad}
+                />
+                <View style={styles.prismRingCore} />
+              </Animated.View>
+              <Text style={styles.bufferLabel}>Yayın hazırlanıyor...</Text>
+            </View>
+          </LiquidGlassSurface>
         </View>
       ) : null}
 
@@ -611,7 +651,23 @@ export default function PlayerScreen() {
                   onPress={handleScrubPress}
                 >
                   <View style={styles.seekTrack}>
-                    <View style={[styles.seekFill, { width: `${seekProgressPct}%` }]} />
+                    <View style={[styles.seekFillWrap, { width: `${seekProgressPct}%` }]}>
+                      <LinearGradient
+                        colors={[...PRISM_SPECTRUM_GRADIENT]}
+                        locations={[0, 0.34, 0.68, 1]}
+                        start={{ x: 0, y: 0.5 }}
+                        end={{ x: 1, y: 0.5 }}
+                        style={StyleSheet.absoluteFill}
+                      />
+                    </View>
+                    {seekProgressPct > 0 ? (
+                      <View
+                        style={[
+                          styles.seekThumb,
+                          { left: `${Math.min(98, Math.max(0, seekProgressPct))}%` },
+                        ]}
+                      />
+                    ) : null}
                   </View>
                 </Pressable>
                 <Text style={styles.timeText}>{fmtTime(progressState.duration)}</Text>
@@ -796,6 +852,12 @@ const styles = StyleSheet.create({
   emptyBackBtn: { backgroundColor: '#FFFFFF', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12 },
   emptyBackText: { color: '#000000', fontSize: 14, fontWeight: '700' },
   bufferOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  bufferPill: { borderRadius: 24, paddingHorizontal: 18, paddingVertical: 12 },
+  bufferInner: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  prismRingWrap: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  prismRingGrad: { ...StyleSheet.absoluteFillObject },
+  prismRingCore: { width: 18, height: 18, borderRadius: 9, backgroundColor: '#09090D' },
+  bufferLabel: { color: '#FFFFFF', fontSize: 13, fontWeight: '700', letterSpacing: 0.2 },
   hudOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'space-between' },
   topScrim: { position: 'absolute', top: 0, left: 0, right: 0, height: 120 },
   bottomScrim: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 180 },
@@ -813,9 +875,19 @@ const styles = StyleSheet.create({
   fpsText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' },
   bottomCapsule: { borderRadius: 26, paddingHorizontal: 10, paddingVertical: 9, gap: 8 },
   seekSection: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
-  seekTrackWrap: { flex: 1, height: 22, justifyContent: 'center' },
-  seekTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.24)', overflow: 'hidden' },
-  seekFill: { height: '100%', backgroundColor: '#FFFFFF', borderRadius: 2 },
+  seekTrackWrap: { flex: 1, height: 24, justifyContent: 'center' },
+  seekTrack: { height: 4.5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.22)', justifyContent: 'center' },
+  seekFillWrap: { height: '100%', borderRadius: 3, overflow: 'hidden' },
+  seekThumb: {
+    position: 'absolute',
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    marginLeft: -6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: PRISM_COLORS.iceBlue,
+  },
   timeText: { color: 'rgba(255,255,255,0.85)', fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
   controlsRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 4 },
   ctrlGroup: { flexDirection: 'row', alignItems: 'center', gap: 4 },

@@ -15,14 +15,14 @@ export default function RootLayout() {
   }, [hydrate]);
 
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#05060B' }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#000000' }}>
       <SafeAreaProvider>
         <StatusBar style="light" />
         {!isHydrated ? (
           <View
             style={{
               flex: 1,
-              backgroundColor: '#05060B',
+              backgroundColor: '#000000',
               alignItems: 'center',
               justifyContent: 'center',
             }}
@@ -33,7 +33,7 @@ export default function RootLayout() {
           <Stack
             screenOptions={{
               headerShown: false,
-              contentStyle: { backgroundColor: '#05060B' },
+              contentStyle: { backgroundColor: '#000000' },
               animation: 'fade',
             }}
           >

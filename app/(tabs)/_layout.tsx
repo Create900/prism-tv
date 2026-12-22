@@ -18,7 +18,7 @@ export default function TabsLayout() {
         screenOptions={{
           headerShown: false,
           tabBarStyle: { display: 'none' },
-          sceneStyle: { backgroundColor: '#05060B' },
+          sceneStyle: { backgroundColor: '#000000' },
         }}
       >
         <Tabs.Screen name="index" />
@@ -32,5 +32,5 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#05060B' },
+  root: { flex: 1, backgroundColor: '#000000' },
 });

@@ -5,8 +5,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
+import { PrismSpectrumBar } from '@/components/PrismSpectrumBar';
 import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
+import { PRISM_CARD_STYLE, PRISM_COLORS } from '@/theme/prismTheme';
 import {
   formatBytes,
   getOfflineStorageStats,
@@ -25,6 +27,7 @@ export default function DownloadsTabScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const downloads = usePrismStore((s) => s.downloads);
+  const nowPlaying = usePrismStore((s) => s.nowPlaying);
   const updateDownloadProgress = usePrismStore((s) => s.updateDownloadProgress);
   const removeDownloadState = usePrismStore((s) => s.removeDownloadState);
   const setNowPlaying = usePrismStore((s) => s.setNowPlaying);
@@ -96,7 +99,7 @@ export default function DownloadsTabScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 16, paddingBottom: 170 + insets.bottom },
+          { paddingTop: insets.top + 16, paddingBottom: (nowPlaying ? 168 : 108) + insets.bottom },
         ]}
       >
         <View style={styles.header}>
@@ -120,17 +123,7 @@ export default function DownloadsTabScreen() {
               {diskStats.freeBytes > 0 ? ` · ${formatBytes(diskStats.freeBytes)} boş` : ''}
             </Text>
           </View>
-          <View style={styles.storageTrack}>
-            <View
-              style={[
-                styles.storageSeg,
-                {
-                  width: `${usedPercent}%`,
-                  backgroundColor: '#FFFFFF',
-                },
-              ]}
-            />
-          </View>
+          <PrismSpectrumBar progress={usedPercent / 100} height={7} />
         </View>
 
         <Text style={styles.groupLabel}>İNDİRİLENLER ({downloads.length})</Text>
@@ -232,7 +225,7 @@ export default function DownloadsTabScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#08090F' },
+  root: { flex: 1, backgroundColor: PRISM_COLORS.oledBlack },
   content: { paddingHorizontal: 16 },
   header: {
     flexDirection: 'row',
@@ -240,28 +233,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 14,
   },
-  title: { color: '#FFFFFF', fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
+  title: { color: PRISM_COLORS.textPrimary, fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
   iconPill: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   storageCard: {
     borderRadius: 16,
-    backgroundColor: 'rgba(20,22,30,0.84)',
+    ...PRISM_CARD_STYLE,
     padding: 15,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.14)',
   },
   storageTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 },
-  storageLabel: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  storageMeta: { color: 'rgba(255,255,255,0.55)', fontSize: 12 },
-  storageTrack: {
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    flexDirection: 'row',
-    overflow: 'hidden',
-  },
-  storageSeg: { height: '100%' },
+  storageLabel: { color: PRISM_COLORS.textPrimary, fontSize: 13, fontWeight: '700' },
+  storageMeta: { color: PRISM_COLORS.textSecondary, fontSize: 12 },
   groupLabel: {
-    color: 'rgba(255,255,255,0.5)',
+    color: PRISM_COLORS.textMuted,
     fontSize: 12,
     fontWeight: '700',
     marginTop: 22,
@@ -270,24 +253,29 @@ const styles = StyleSheet.create({
   },
   groupCard: {
     borderRadius: 16,
-    backgroundColor: 'rgba(20,22,30,0.84)',
+    ...PRISM_CARD_STYLE,
     overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.14)',
   },
   emptyBox: { padding: 28, alignItems: 'center', gap: 8 },
-  emptyText: { color: 'rgba(255,255,255,0.52)', fontSize: 13 },
+  emptyText: { color: PRISM_COLORS.textSecondary, fontSize: 13 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255,255,255,0.08)',
+    borderBottomColor: PRISM_COLORS.crystalBorderSubtle,
   },
   rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  thumb: { width: 72, height: 44, borderRadius: 8, backgroundColor: '#111' },
-  rowTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  rowSub: { color: 'rgba(255,255,255,0.58)', fontSize: 12, marginTop: 2 },
+  thumb: {
+    width: 72,
+    height: 44,
+    borderRadius: 8,
+    backgroundColor: PRISM_COLORS.prismSurface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: PRISM_COLORS.crystalBorder,
+  },
+  rowTitle: { color: PRISM_COLORS.textPrimary, fontSize: 14, fontWeight: '700' },
+  rowSub: { color: PRISM_COLORS.textSecondary, fontSize: 12, marginTop: 2 },
   actionBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
   delBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
 });

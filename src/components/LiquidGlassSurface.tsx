@@ -3,6 +3,7 @@ import { Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { GlassContainer, GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
 import { usePrismStore } from '@/store/usePrismStore';
+import { PRISM_COLORS } from '@/theme/prismTheme';
 
 interface LiquidGlassSurfaceProps {
   style?: StyleProp<ViewStyle>;
@@ -27,10 +28,9 @@ function checkGlassAvailable(): boolean {
 }
 
 /**
- * Clean Apple iOS 26 HIG Liquid Glass wrapper:
- * - Zero artificial border/tint stacking over native GlassView.
- * - Uses native `tintColor` prop instead of `backgroundColor` style overrides.
- * - Reads `reduceTransparency` synchronously from Zustand store (no mount flash).
+ * Dark Prism & Spectral Crystal Liquid Glass wrapper:
+ * - Preserves iOS 26 HIG native GlassView / BlurView / reduceTransparency fallback
+ * - Applies diamond-cut specular crystal edge reflection (0.5px-1px top/left highlight)
  */
 export function LiquidGlassSurface({
   style,
@@ -59,7 +59,7 @@ export function LiquidGlassSurface({
     return (
       <GlassView
         key={interactive ? 'i' : 's'}
-        style={[styles.clip, style]}
+        style={[styles.clip, styles.crystalRim, style]}
         glassEffectStyle={variant}
         isInteractive={interactive}
         tintColor={tintColor}
@@ -72,11 +72,11 @@ export function LiquidGlassSurface({
   if (Platform.OS === 'ios') {
     return (
       <BlurView
-        intensity={50}
+        intensity={55}
         tint="systemChromeMaterialDark"
         style={[
           styles.clip,
-          styles.blurBorder,
+          styles.crystalRim,
           style,
           tintColor ? { backgroundColor: tintColor } : undefined,
         ]}
@@ -125,14 +125,20 @@ const styles = StyleSheet.create({
   clip: {
     overflow: 'hidden',
   },
-  blurBorder: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
+  crystalRim: {
+    borderWidth: 0.75,
+    borderTopColor: PRISM_COLORS.crystalBorderTop,
+    borderLeftColor: PRISM_COLORS.crystalBorder,
+    borderRightColor: PRISM_COLORS.crystalBorderSubtle,
+    borderBottomColor: PRISM_COLORS.crystalBorderSubtle,
   },
   opaqueFallback: {
-    backgroundColor: 'rgba(22, 24, 34, 0.94)',
+    backgroundColor: 'rgba(13, 14, 20, 0.96)',
     overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 0.75,
+    borderTopColor: PRISM_COLORS.crystalBorderTop,
+    borderLeftColor: PRISM_COLORS.crystalBorder,
+    borderRightColor: PRISM_COLORS.crystalBorderSubtle,
+    borderBottomColor: PRISM_COLORS.crystalBorderSubtle,
   },
 });
