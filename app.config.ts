@@ -54,6 +54,20 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       ],
     },
   },
+  android: {
+    package: 'com.karab.prismtv',
+    adaptiveIcon: {
+      foregroundImage: './assets/icon.png',
+      backgroundColor: '#08090F',
+    },
+    permissions: [
+      'INTERNET',
+      'ACCESS_NETWORK_STATE',
+      'USE_BIOMETRIC',
+      'USE_FINGERPRINT',
+      'WAKE_LOCK',
+    ],
+  },
   plugins: [
     'expo-router',
     'expo-sqlite',
@@ -73,6 +87,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         ios: {
           deploymentTarget: '16.0',
           useFrameworks: 'static',
+        },
+        android: {
+          usesCleartextTraffic: true,
         },
       },
     ],

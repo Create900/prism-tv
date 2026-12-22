@@ -1,7 +1,10 @@
 {
-  "platforms": ["ios"],
+  "platforms": ["ios", "android"],
   "ios": {
     "modules": ["PrismVlcModule"],
     "appDelegateSubscribers": ["PrismBgDownloadAppDelegate"]
+  },
+  "android": {
+    "modules": ["expo.modules.prismvlc.PrismVlcModule"]
   }
 }

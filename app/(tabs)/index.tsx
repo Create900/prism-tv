@@ -24,6 +24,7 @@ import { scanStreamsHealth } from '@/services/streamHealthChecker';
 import { fetchXtreamShortEpg } from '@/providers/xtreamAdapter';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { Category, ShortEpgInfo, StreamItem } from '@/types/iptv';
+import { useTabletLayout } from '@/utils/responsive';
 
 const PAGE_SIZE = 120;
 
@@ -120,6 +121,8 @@ export default function LiveTvScreen() {
     bumpCatalogVersion,
   } = usePrismStore();
 
+  const { isTablet } = useTabletLayout();
+  const numCols = isTablet ? 3 : 2;
   const [scanningDead, setScanningDead] = useState(false);
 
   const [filter, setFilter] = useState<EpgFilter>('all');
@@ -336,10 +339,11 @@ export default function LiveTvScreen() {
         </View>
       ) : (
         <FlashList
+          key={`live-cols-${numCols}`}
           data={filteredChannels}
-          numColumns={2}
+          numColumns={numCols}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, isTablet && { paddingBottom: 32 }]}
           onEndReached={() => {
             if (filter === 'all') loadChannels(false);
           }}
@@ -348,7 +352,11 @@ export default function LiveTvScreen() {
             <View
               style={[
                 styles.gridCell,
-                index % 2 === 0 ? styles.gridCellLeft : styles.gridCellRight,
+                isTablet
+                  ? { paddingHorizontal: 5 }
+                  : index % 2 === 0
+                    ? styles.gridCellLeft
+                    : styles.gridCellRight,
               ]}
             >
               <EpgChannelCard

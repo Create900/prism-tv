@@ -18,12 +18,15 @@ import { usePrismStore } from '@/store/usePrismStore';
 import { getContinueWatchingStreams, getStreamsPage } from '@/db/database';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { StreamItem } from '@/types/iptv';
+import { useTabletLayout } from '@/utils/responsive';
 
 const PAGE_SIZE = 90;
 
 export default function MoviesTabScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isTablet, isLandscape } = useTabletLayout();
+  const tabletGridCols = isLandscape ? 6 : 5;
   const {
     activeProfileId,
     catalogVersion,
@@ -148,12 +151,12 @@ export default function MoviesTabScreen() {
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.scrollContent}
+      contentContainerStyle={[styles.scrollContent, isTablet && { paddingBottom: 32 }]}
       showsVerticalScrollIndicator={false}
     >
       {/* Edge-to-Edge Hero Banner fading into #000000 OLED Black */}
       {heroMovie ? (
-        <View style={styles.heroWrap}>
+        <View style={[styles.heroWrap, isTablet && { height: isLandscape ? 480 : 460 }]}>
           {heroMovie.backdropUrl || heroMovie.logoUrl ? (
             <Image
               source={{ uri: heroMovie.backdropUrl || heroMovie.logoUrl }}
@@ -281,7 +284,7 @@ export default function MoviesTabScreen() {
             {newReleases.map((item) => (
               <PrismPressable
                 key={item.id}
-                style={styles.posterCard}
+                style={[styles.posterCard, isTablet && { width: 140 }]}
                 onPress={() => openDetail(item)}
               >
                 <View style={styles.posterFrame}>
@@ -312,7 +315,10 @@ export default function MoviesTabScreen() {
             {moreMovies.map((item) => (
               <PrismPressable
                 key={item.id}
-                style={styles.gridCard}
+                style={[
+                  styles.gridCard,
+                  isTablet && { width: tabletGridCols === 6 ? '15.6%' : '18.8%' },
+                ]}
                 onPress={() => openDetail(item)}
               >
                 <View style={styles.posterFrame}>

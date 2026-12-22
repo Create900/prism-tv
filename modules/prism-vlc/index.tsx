@@ -36,6 +36,7 @@ export interface PrismVlcViewProps extends ViewProps {
   onLoad?: (event: { nativeEvent: { engine: string; yadif2x: boolean } }) => void;
   onError?: (event: { nativeEvent: { message: string } }) => void;
   onProgress?: (event: { nativeEvent: { currentTime: number; duration: number } }) => void;
+  onBuffering?: (event: { nativeEvent: { isBuffering: boolean; buffering: number } }) => void;
   onStats?: (event: { nativeEvent: VlcStats }) => void;
   onTracksLoaded?: (event: {
     nativeEvent: { audioTracks: VlcTrack[]; subtitleTracks: VlcTrack[] };
@@ -101,7 +102,7 @@ export interface PrismBgDownloadNative {
 let NativePrismVlcView: React.ComponentType<any> | null = null;
 let NativePrismBgModule: PrismBgDownloadNative | null = null;
 
-if (Platform.OS === 'ios') {
+if (Platform.OS === 'ios' || Platform.OS === 'android') {
   try {
     NativePrismVlcView = requireNativeViewManager('PrismVlc');
   } catch {
@@ -121,7 +122,7 @@ export const PrismVlcView = React.forwardRef<PrismVlcViewRef, PrismVlcViewProps>
     if (!NativePrismVlcView) {
       return (
         <View style={[styles.fallback, props.style]}>
-          <Text style={styles.fallbackText}>VLCKit Motoru iOS Derlemesinde Aktiftir</Text>
+          <Text style={styles.fallbackText}>VLC Motoru Native Derlemede Aktiftir</Text>
         </View>
       );
     }

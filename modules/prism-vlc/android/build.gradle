@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.karab.prismtv'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.prismvlc"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  implementation 'org.videolan.android:libvlc-all:3.6.0'
+}

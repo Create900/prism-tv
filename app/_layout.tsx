@@ -8,6 +8,7 @@ import { usePrismStore } from '@/store/usePrismStore';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { PrismIcon } from '@/components/PrismIcon';
 import { syncNativeBackgroundDownloads } from '@/services/downloadManager';
+import { syncDefaultOrientation } from '@/utils/responsive';
 
 function DeltaSyncToast() {
   const insets = useSafeAreaInsets();
@@ -67,6 +68,7 @@ export default function RootLayout() {
   const didScheduleDeltaRef = useRef(false);
 
   useEffect(() => {
+    syncDefaultOrientation();
     hydrate();
   }, [hydrate]);
 

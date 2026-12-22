@@ -33,6 +33,7 @@ import {
   upsertProfile,
 } from '@/db/database';
 import { PRISM_COLORS } from '@/theme/prismTheme';
+import { useTabletLayout } from '@/utils/responsive';
 
 const TR_SMART_RX =
   /\b(TR|TURK|TÜRK|ULUSAL|SPOR|BEIN|S SPORT|TIVIBU|TABII|EXXEN|VIP|4K|UHD|BELGESEL|HABER|SINEMA|SİNEMA|COCUK|ÇOCUK)\b/i;
@@ -46,6 +47,7 @@ const AUTH_TABS: Array<{ key: ProviderType; label: string }> = [
 export default function OnboardingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isTablet } = useTabletLayout();
   const { liveFormat, userAgent, refreshProfiles, bumpCatalogVersion } = usePrismStore();
 
   const [step, setStep] = useState<'connect' | 'filter'>('connect');
@@ -172,6 +174,11 @@ export default function OnboardingScreen() {
           {
             paddingTop: Math.max(insets.top + 24, 56),
             paddingBottom: Math.max(insets.bottom + 24, 36),
+          },
+          isTablet && {
+            maxWidth: 680,
+            width: '100%',
+            alignSelf: 'center',
           },
         ]}
         keyboardShouldPersistTaps="handled"

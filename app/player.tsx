@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import * as Haptics from 'expo-haptics';
 import { PrismVlcView, PrismVlcViewRef, VlcStats, VlcTrack } from '../modules/prism-vlc';
+import { syncDefaultOrientation } from '@/utils/responsive';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
@@ -422,9 +423,7 @@ export default function PlayerScreen() {
       ScreenOrientation.unlockAsync().catch(() => {});
     }
     return () => {
-      if (Platform.OS !== 'web') {
-        ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
-      }
+      syncDefaultOrientation();
       persistProgress(
         nowPlayingRef.current,
         progressRef.current.currentTime,

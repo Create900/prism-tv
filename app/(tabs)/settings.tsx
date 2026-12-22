@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -43,6 +44,7 @@ import {
   ServerPingResult,
   StreamHealthScanProgress,
 } from '@/services/streamHealthChecker';
+import { useTabletLayout } from '@/utils/responsive';
 
 const MOTION_OPTIONS: Array<{ key: SmoothMotionMode; label: string }> = [
   { key: 'off', label: 'Doğal' },
@@ -82,6 +84,7 @@ function SettingsBadge({
 export default function SettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isTablet } = useTabletLayout();
   const {
     profiles,
     activeProfileId,
@@ -334,6 +337,12 @@ export default function SettingsScreen() {
       contentContainerStyle={[
         styles.content,
         { paddingTop: Math.max(insets.top + 8, 24) },
+        isTablet && {
+          maxWidth: 680,
+          width: '100%',
+          alignSelf: 'center',
+          paddingBottom: 40,
+        },
       ]}
       showsVerticalScrollIndicator={false}
     >
@@ -609,7 +618,9 @@ export default function SettingsScreen() {
         <PrismPressable style={styles.row} onPress={() => togglePanel('categories')}>
           <View style={styles.rowLeft}>
             <SettingsBadge icon="lock.fill" bg={PRISM_COLORS.iosGreen} iconColor="#000000" />
-            <Text style={styles.rowLabel}>Kategoriler & Face ID</Text>
+            <Text style={styles.rowLabel}>
+              {Platform.OS === 'android' ? 'Kategoriler & Parmak İzi / Kilit' : 'Kategoriler & Face ID'}
+            </Text>
           </View>
           <View style={styles.rowRight}>
             <Text style={styles.rowValue}>{cats.length} Kategori</Text>

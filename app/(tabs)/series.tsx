@@ -19,12 +19,15 @@ import { usePrismStore } from '@/store/usePrismStore';
 import { getCategoriesByKind, getStreamsPage } from '@/db/database';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { Category, StreamItem } from '@/types/iptv';
+import { useTabletLayout } from '@/utils/responsive';
 
 const PAGE_SIZE = 90;
 
 export default function SeriesTabScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isTablet, isLandscape } = useTabletLayout();
+  const numCols = isTablet ? (isLandscape ? 6 : 5) : 3;
   const { activeProfileId, catalogVersion, unlockedCategoryIds } = usePrismStore();
 
   const [cats, setCats] = useState<Category[]>([]);
@@ -188,21 +191,26 @@ export default function SeriesTabScreen() {
         </View>
       ) : (
         <FlashList
+          key={`series-cols-${numCols}`}
           data={filteredSeries}
-          numColumns={3}
+          numColumns={numCols}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.gridContent}
+          contentContainerStyle={[styles.gridContent, isTablet && { paddingBottom: 32 }]}
           onEndReached={() => loadPage(false)}
           onEndReachedThreshold={0.4}
           renderItem={({ item, index }) => {
-            const col = index % 3;
+            const col = index % numCols;
             return (
               <View
                 style={[
                   styles.gridCell,
-                  col === 0 && { paddingRight: 5 },
-                  col === 1 && { paddingHorizontal: 3 },
-                  col === 2 && { paddingLeft: 5 },
+                  isTablet
+                    ? { paddingHorizontal: 5 }
+                    : [
+                        col === 0 && { paddingRight: 5 },
+                        col === 1 && { paddingHorizontal: 3 },
+                        col === 2 && { paddingLeft: 5 },
+                      ],
                 ]}
               >
                 <PrismPressable style={styles.posterCard} onPress={() => openDetail(item)}>
