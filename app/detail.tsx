@@ -210,12 +210,11 @@ export default function DetailScreen() {
             source={{ uri: posterUri }}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
-            blurRadius={28}
           />
         ) : null}
         <LinearGradient
-          colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0.72)', '#000000']}
-          locations={[0, 0.55, 1]}
+          colors={['rgba(0,0,0,0.05)', 'rgba(0,0,0,0.45)', '#000000']}
+          locations={[0, 0.62, 1]}
           style={StyleSheet.absoluteFill}
         />
 
