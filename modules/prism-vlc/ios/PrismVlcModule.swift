@@ -27,6 +27,10 @@ public final class PrismVlcModule: Module {
         view.setMuted(muted)
       }
 
+      Prop("volume") { (view: PrismVlcView, volume: Double) in
+        view.setVolume(volume)
+      }
+
       Prop("aspectRatio") { (view: PrismVlcView, mode: String) in
         view.setAspectRatio(mode)
       }

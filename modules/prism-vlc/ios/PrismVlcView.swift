@@ -43,6 +43,7 @@ public final class PrismVlcView: ExpoView {
   private var networkCachingMs: Int = 4000
   private var isPausedState: Bool = false
   private var isMutedState: Bool = false
+  private var currentVolume: Int32 = 100
   private var aspectRatioMode: String = "contain"
   private var currentPlaybackRate: Float = 1.0
   private var wasPlayingBeforeInterruption: Bool = false
@@ -182,6 +183,12 @@ public final class PrismVlcView: ExpoView {
   func setMuted(_ muted: Bool) {
     isMutedState = muted
     player?.audio?.isMuted = muted
+  }
+
+  func setVolume(_ volume: Double) {
+    let clamped = Int32(max(0, min(100, (volume * 100.0).rounded())))
+    currentVolume = clamped
+    player?.audio?.volume = clamped
   }
 
   func setAspectRatio(_ mode: String) {
@@ -434,6 +441,7 @@ public final class PrismVlcView: ExpoView {
 
     vlcPlayer.media = media
     vlcPlayer.audio?.isMuted = isMutedState
+    vlcPlayer.audio?.volume = currentVolume
     vlcPlayer.rate = currentPlaybackRate
     if pendingSubtitleDelayMs != 0 {
       vlcPlayer.currentVideoSubTitleDelay = pendingSubtitleDelayMs * 1000
@@ -479,6 +487,7 @@ public final class PrismVlcView: ExpoView {
         p.currentVideoSubTitleDelay = pendingSubtitleDelayMs * 1000
       }
       p.audio?.isMuted = isMutedState
+      p.audio?.volume = currentVolume
       if p.rate != currentPlaybackRate {
         p.rate = currentPlaybackRate
       }

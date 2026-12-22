@@ -53,7 +53,14 @@ export type PrismSymbolName =
   | 'sparkles'
   | 'iphone'
   | 'info.circle'
-  | 'speedometer';
+  | 'speedometer'
+  | 'moon'
+  | 'moon.fill'
+  | 'lock.open.fill'
+  | 'sun.max.fill'
+  | 'gobackward.10'
+  | 'goforward.10'
+  | 'forward.fill';
 
 const WEB_ICON_MAP: Record<PrismSymbolName, keyof typeof Ionicons.glyphMap> = {
   tv: 'tv-outline',
@@ -106,6 +113,13 @@ const WEB_ICON_MAP: Record<PrismSymbolName, keyof typeof Ionicons.glyphMap> = {
   iphone: 'phone-portrait-outline',
   'info.circle': 'information-circle-outline',
   speedometer: 'speedometer-outline',
+  moon: 'moon-outline',
+  'moon.fill': 'moon',
+  'lock.open.fill': 'lock-open',
+  'sun.max.fill': 'sunny',
+  'gobackward.10': 'play-back',
+  'goforward.10': 'play-forward',
+  'forward.fill': 'play-forward',
 };
 
 interface PrismIconProps {

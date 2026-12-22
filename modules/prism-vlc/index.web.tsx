@@ -22,6 +22,7 @@ export interface PrismVlcViewProps extends ViewProps {
   httpHeaders?: Record<string, string>;
   paused?: boolean;
   muted?: boolean;
+  volume?: number;
   aspectRatio?: 'stretch' | 'contain' | 'fill' | '16:9' | '4:3';
   deinterlaceYadif2x?: boolean;
   smoothMotion?: boolean;

@@ -11,3 +11,7 @@
 
 --- PRISMTV V3.0 (15 YENİ ÖZELLİK) BAŞLANGICI ---
 - [Görev V3-1] PrismVlcModule/View.swift ve index(.web).tsx'e playbackRate (0.5x–2.0x) ve gerçek zamanlı onStats (videoSize, bitrateKbps, fps, lostPictures) eklendi; player.tsx'te AVPlayer preservesPitch/playbackRate, videoTrackChange, kesintisiz buffering temizliği (onProgress/playingChange/timeUpdate), hız seçici ve Liquid Glass Nerd Stats kartı bağlandı; settings.tsx Maksimum Kararlılık (7 sn) etiketi güncellendi; `npx.cmd tsc --noEmit` 0 hata.
+
+--- PRISMTV V3.0 (17 YENİ ÖZELLİK) BAŞLANGICI ---
+
+- [Görev V3-2] `expo-brightness` kuruldu; `PrismVlcView`/`Module` ve `AVPlayer`'a `volume` bağlandı; `player.tsx` içine dikey kaydırma parlaklık/ses OSD, çift tık -/+10sn, uzun basılı tutma 2x hız hapı, ekran kilidi (🔒), uyku zamanlayıcısı (🌙: 15/30/60 dk/Bölüm Sonunda) ve bitime 15 sn kala çevrimiçi/çevrimdışı oto-sonraki bölüm geri sayımı (`downloads.tsx` çevrimdışı dizi kuyruğu dahil) eklendi; `npx.cmd tsc --noEmit` 0 hata.

@@ -17,7 +17,7 @@ import {
   resumeOfflineDownload,
   startOfflineDownload,
 } from '@/services/downloadManager';
-import { DownloadItem, WatchProgress } from '@/types/iptv';
+import { DownloadItem, SeriesEpisode, WatchProgress } from '@/types/iptv';
 
 function isAvPlayerFile(uri: string): boolean {
   return /\.(mp4|m4v|mov)(\?|$)/i.test(uri);
@@ -94,18 +94,46 @@ export default function ArchiveTabScreen() {
     if (item.status === 'done') {
       const wp = progressMap[item.streamId];
       const seekSec = wp && !wp.completed && wp.positionSec > 5 ? wp.positionSec : 0;
+      const epMatch = item.streamId.match(/^(.+)_ep_(.+)$/);
+      let offlineQueue: SeriesEpisode[] | undefined;
+      if (epMatch) {
+        const basePrefix = `${epMatch[1]}_ep_`;
+        const siblings = downloads.filter(
+          (d) => d.status === 'done' && d.streamId.startsWith(basePrefix)
+        );
+        const parsed = siblings.map((d) => {
+          const m = d.title.match(/S(\d+)\s*B(\d+)/i);
+          const seasonNum = m ? Number(m[1]) : 1;
+          const episodeNum = m ? Number(m[2]) : 0;
+          const epId = d.streamId.slice(basePrefix.length);
+          const extMatch = d.localUri.match(/\.([a-z0-9]+)(?:\?|$)/i);
+          return {
+            id: epId,
+            seasonNum,
+            episodeNum,
+            title: d.title,
+            durationLabel: '',
+            plot: '',
+            streamUrl: d.localUri,
+            stillUrl: d.backdropUrl,
+            containerExt: extMatch ? extMatch[1].toLowerCase() : undefined,
+          } satisfies SeriesEpisode;
+        });
+        parsed.sort((a, b) => a.seasonNum - b.seasonNum || a.episodeNum - b.episodeNum);
+        if (parsed.length > 0) offlineQueue = parsed;
+      }
       setNowPlaying(
         {
           id: item.streamId,
           profileId: 'offline',
           categoryId: 'offline',
-          kind: 'movie',
+          kind: epMatch ? 'series' : 'movie',
           name: item.title,
           streamUrl: item.localUri,
           backdropUrl: item.backdropUrl,
           engineHint: isAvPlayerFile(item.localUri) ? 'AVPlayer' : 'VLCKit',
         },
-        { seekSec }
+        { seekSec, episodeQueue: offlineQueue }
       );
       router.push('/player');
       return;

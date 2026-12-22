@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -9,8 +9,11 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import * as Brightness from 'expo-brightness';
 import { useEventListener } from 'expo';
 import { useKeepAwake } from 'expo-keep-awake';
 import { VideoAirPlayButton, VideoView, useVideoPlayer } from 'expo-video';
@@ -54,6 +57,7 @@ export default function PlayerScreen() {
 
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const vlcRef = useRef<PrismVlcViewRef>(null);
   const videoViewRef = useRef<VideoView>(null);
   const progressRef = useRef({ currentTime: 0, duration: 0 });
@@ -68,6 +72,7 @@ export default function PlayerScreen() {
     nowPlaying,
     activePlaylist,
     activeEpisodeQueue,
+    downloads,
     profiles,
     activeProfileId,
     resumeSeekSec,
@@ -102,6 +107,30 @@ export default function PlayerScreen() {
   const [isBuffering, setIsBuffering] = useState(true);
   const [progressState, setProgressState] = useState({ currentTime: 0, duration: 0 });
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
+  const [isHold2x, setIsHold2x] = useState(false);
+  const savedRateRef = useRef<number>(1.0);
+  const [volume, setVolume] = useState<number>(1.0);
+  const volumeRef = useRef<number>(1.0);
+  const [brightness, setBrightness] = useState<number>(0.7);
+  const brightnessRef = useRef<number>(0.7);
+  const panStartValueRef = useRef<number>(0.7);
+  const panModeRef = useRef<'brightness' | 'volume' | null>(null);
+  const [osdIndicator, setOsdIndicator] = useState<{
+    kind: 'brightness' | 'volume';
+    value: number;
+  } | null>(null);
+  const osdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [seekToast, setSeekToast] = useState<'-10 sn' | '+10 sn' | null>(null);
+  const seekToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [screenLocked, setScreenLocked] = useState(false);
+  const [unlockHintVisible, setUnlockHintVisible] = useState(false);
+  const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
+  const [sleepTarget, setSleepTarget] = useState<
+    { type: 'timer'; endsAt: number } | { type: 'episode_end' } | null
+  >(null);
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number>(0);
+  const [autoNextCountdown, setAutoNextCountdown] = useState<number | null>(null);
+  const [autoNextDismissedId, setAutoNextDismissedId] = useState<string | null>(null);
   const [nerdStatsOpen, setNerdStatsOpen] = useState(false);
   const [streamStats, setStreamStats] = useState<VlcStats>({
     engine: activeEngine,
@@ -163,28 +192,34 @@ export default function PlayerScreen() {
     return null;
   }, [nowPlaying, activeEpisodeQueue]);
 
-  const playNextEpisode = () => {
+  const playNextEpisode = useCallback(() => {
     if (!nowPlaying || !nextEpisode) return;
     const baseSeriesId = nowPlaying.id.replace(/_ep_.+$/, '');
+    const nextStreamId = `${baseSeriesId}_ep_${nextEpisode.id}`;
+    const offlineItem = downloads.find(
+      (d) => d.status === 'done' && d.streamId === nextStreamId && d.localUri
+    );
+    const resolvedUrl = offlineItem ? offlineItem.localUri : nextEpisode.streamUrl;
+    const ext = offlineItem
+      ? offlineItem.localUri.split('.').pop()?.toLowerCase()
+      : nextEpisode.containerExt;
     const seriesTitle = nowPlaying.name.split(' · S')[0] || nowPlaying.name;
     const epStream: StreamItem = {
-      id: `${baseSeriesId}_ep_${nextEpisode.id}`,
-      profileId: nowPlaying.profileId,
-      categoryId: nowPlaying.categoryId,
+      id: nextStreamId,
+      profileId: offlineItem ? 'offline' : nowPlaying.profileId,
+      categoryId: offlineItem ? 'offline' : nowPlaying.categoryId,
       kind: 'series',
       name: `${seriesTitle} · S${nextEpisode.seasonNum} B${nextEpisode.episodeNum}`,
-      streamUrl: nextEpisode.streamUrl,
+      streamUrl: resolvedUrl,
       logoUrl: nowPlaying.logoUrl,
-      backdropUrl: nextEpisode.stillUrl || nowPlaying.backdropUrl,
-      containerExt: nextEpisode.containerExt,
+      backdropUrl: offlineItem?.backdropUrl || nextEpisode.stillUrl || nowPlaying.backdropUrl,
+      containerExt: ext,
       epgNow: nextEpisode.title,
-      engineHint:
-        nextEpisode.containerExt === 'mkv' || nextEpisode.containerExt === 'avi'
-          ? 'VLCKit'
-          : 'AVPlayer',
+      engineHint: ext === 'mkv' || ext === 'avi' ? 'VLCKit' : 'AVPlayer',
     };
+    setAutoNextCountdown(null);
     setNowPlaying(epStream, { episodeQueue: activeEpisodeQueue, seekSec: 0 });
-  };
+  }, [nowPlaying, nextEpisode, downloads, activeEpisodeQueue, setNowPlaying]);
 
   useEffect(() => {
     if (!nowPlaying || !isStalkerStream || !activeProfile) {
@@ -293,6 +328,13 @@ export default function PlayerScreen() {
       progressRef.current.duration,
       true
     );
+    if (sleepTarget?.type === 'episode_end') {
+      setSleepTarget(null);
+      setIsPlaying(false);
+      avPlayer.pause();
+      router.back();
+      return;
+    }
     if (nextEpisode) playNextEpisode();
   });
 
@@ -333,6 +375,9 @@ export default function PlayerScreen() {
     fallbackAttemptedRef.current = false;
     setIsBuffering(Boolean(nowPlaying));
     setPlaybackRate(1.0);
+    setIsHold2x(false);
+    setAutoNextCountdown(null);
+    setAutoNextDismissedId(null);
     setStreamStats({
       engine: activeEngine,
       width: 0,
@@ -363,10 +408,87 @@ export default function PlayerScreen() {
   }, [playbackRate, activeEngine, avPlayer]);
 
   useEffect(() => {
-    if (!hudVisible || !isPlaying || drawerOpen) return;
+    if (activeEngine === 'AVPlayer') {
+      avPlayer.volume = volume;
+    }
+  }, [volume, activeEngine, avPlayer]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    Brightness.getBrightnessAsync()
+      .then((val) => {
+        if (Number.isFinite(val)) {
+          brightnessRef.current = val;
+          setBrightness(val);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!unlockHintVisible) return;
+    const t = setTimeout(() => setUnlockHintVisible(false), 3000);
+    return () => clearTimeout(t);
+  }, [unlockHintVisible]);
+
+  useEffect(() => {
+    if (!sleepTarget || sleepTarget.type !== 'timer') {
+      setSleepRemainingSec(0);
+      return;
+    }
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((sleepTarget.endsAt - Date.now()) / 1000));
+      setSleepRemainingSec(rem);
+      if (rem <= 0) {
+        setSleepTarget(null);
+        setIsPlaying(false);
+        if (activeEngine === 'AVPlayer') avPlayer.pause();
+        router.back();
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [sleepTarget, activeEngine, avPlayer, router, setIsPlaying]);
+
+  // Auto next episode countdown when 15s remaining
+  useEffect(() => {
+    if (
+      !nowPlaying ||
+      nowPlaying.kind !== 'series' ||
+      !nextEpisode ||
+      sleepTarget?.type === 'episode_end' ||
+      autoNextDismissedId === nowPlaying.id
+    ) {
+      setAutoNextCountdown(null);
+      return;
+    }
+    const { currentTime, duration } = progressState;
+    const remaining = duration - currentTime;
+    if (duration > 30 && remaining > 0 && remaining <= 15) {
+      setAutoNextCountdown((prev) => (prev === null ? 5 : prev));
+    } else if (remaining > 16) {
+      setAutoNextCountdown(null);
+    }
+  }, [nowPlaying, nextEpisode, progressState, sleepTarget, autoNextDismissedId]);
+
+  useEffect(() => {
+    if (autoNextCountdown === null) return;
+    if (autoNextCountdown <= 0) {
+      playNextEpisode();
+      return;
+    }
+    const t = setTimeout(() => {
+      setAutoNextCountdown((c) => (c !== null ? c - 1 : null));
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [autoNextCountdown, playNextEpisode]);
+
+  useEffect(() => {
+    if (!hudVisible || !isPlaying || drawerOpen || sleepMenuOpen) return;
     const timer = setTimeout(() => setHudVisible(false), 4500);
     return () => clearTimeout(timer);
-  }, [hudVisible, isPlaying, drawerOpen, nowPlaying?.id]);
+  }, [hudVisible, isPlaying, drawerOpen, sleepMenuOpen, nowPlaying?.id]);
 
   // Safety watchdog: never let buffering spinner stay stuck once playback is active
   useEffect(() => {
@@ -507,6 +629,117 @@ export default function PlayerScreen() {
         ? '60 FPS'
         : 'Doğal';
 
+  const showOsd = (kind: 'brightness' | 'volume', value: number) => {
+    setOsdIndicator({ kind, value });
+    if (osdTimerRef.current) clearTimeout(osdTimerRef.current);
+    osdTimerRef.current = setTimeout(() => setOsdIndicator(null), 1100);
+  };
+
+  const triggerSeekToast = (label: '-10 sn' | '+10 sn') => {
+    setSeekToast(label);
+    if (seekToastTimerRef.current) clearTimeout(seekToastTimerRef.current);
+    seekToastTimerRef.current = setTimeout(() => setSeekToast(null), 850);
+  };
+
+  const startHold2x = () => {
+    savedRateRef.current = playbackRate;
+    setIsHold2x(true);
+    setPlaybackRate(2.0);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  };
+
+  const endHold2x = () => {
+    if (!isHold2x) return;
+    setIsHold2x(false);
+    setPlaybackRate(savedRateRef.current);
+  };
+
+  const panGesture = Gesture.Pan()
+    .enabled(!screenLocked && !drawerOpen)
+    .minDistance(14)
+    .runOnJS(true)
+    .onStart((e) => {
+      const isLeft = e.x < screenWidth / 2;
+      panModeRef.current = isLeft ? 'brightness' : 'volume';
+      panStartValueRef.current = isLeft ? brightnessRef.current : volumeRef.current;
+    })
+    .onUpdate((e) => {
+      if (!panModeRef.current) return;
+      if (Math.abs(e.translationY) < 8 && Math.abs(e.translationX) > Math.abs(e.translationY)) {
+        return;
+      }
+      const span = Math.max(220, screenHeight * 0.6);
+      const delta = -e.translationY / span;
+      if (panModeRef.current === 'brightness') {
+        const next = Math.max(0.05, Math.min(1.0, panStartValueRef.current + delta));
+        brightnessRef.current = next;
+        setBrightness(next);
+        if (Platform.OS !== 'web') {
+          Brightness.setBrightnessAsync(next).catch(() => {});
+        }
+        showOsd('brightness', next);
+      } else {
+        const next = Math.max(0, Math.min(1.0, panStartValueRef.current + delta));
+        volumeRef.current = next;
+        setVolume(next);
+        showOsd('volume', next);
+      }
+    })
+    .onEnd(() => {
+      panModeRef.current = null;
+    });
+
+  const longPressGesture = Gesture.LongPress()
+    .enabled(!screenLocked && !drawerOpen)
+    .minDuration(350)
+    .maxDistance(20)
+    .runOnJS(true)
+    .onStart(() => {
+      startHold2x();
+    })
+    .onFinalize(() => {
+      endHold2x();
+    });
+
+  const doubleTapGesture = Gesture.Tap()
+    .enabled(!screenLocked && !drawerOpen)
+    .numberOfTaps(2)
+    .maxDuration(260)
+    .runOnJS(true)
+    .onEnd((e, success) => {
+      if (!success) return;
+      if (e.x < screenWidth / 2) {
+        handleSeek(-10);
+        triggerSeekToast('-10 sn');
+      } else {
+        handleSeek(10);
+        triggerSeekToast('+10 sn');
+      }
+    });
+
+  const singleTapGesture = Gesture.Tap()
+    .numberOfTaps(1)
+    .maxDuration(250)
+    .runOnJS(true)
+    .onEnd((_e, success) => {
+      if (!success) return;
+      if (screenLocked) {
+        setUnlockHintVisible((v) => !v);
+      } else if (sleepMenuOpen) {
+        setSleepMenuOpen(false);
+      } else if (drawerOpen) {
+        setDrawerOpen(false);
+      } else {
+        setHudVisible((v) => !v);
+      }
+    });
+
+  const playerGestures = Gesture.Race(
+    panGesture,
+    longPressGesture,
+    Gesture.Exclusive(doubleTapGesture, singleTapGesture)
+  );
+
   const quickChannels = activePlaylist.slice(0, 6);
 
   return (
@@ -534,6 +767,7 @@ export default function PlayerScreen() {
           smoothMotionMode={smoothMotionMode}
           networkCachingMs={networkCachingMs}
           playbackRate={playbackRate}
+          volume={volume}
           audioTrackIndex={audioIdx}
           subtitleTrackIndex={subIdx}
           externalSubtitleUri={externalSubtitleUri ?? undefined}
@@ -559,6 +793,15 @@ export default function PlayerScreen() {
             setIsBuffering(false);
             progressRef.current = { currentTime: ct, duration: dur };
             setProgressState({ currentTime: ct, duration: dur });
+            if (
+              sleepTarget?.type === 'episode_end' &&
+              dur > 10 &&
+              dur - ct <= 1.0
+            ) {
+              setSleepTarget(null);
+              setIsPlaying(false);
+              router.back();
+            }
           }}
           onError={() => {
             setIsBuffering(false);
@@ -570,14 +813,127 @@ export default function PlayerScreen() {
         />
       ) : null}
 
-      {/* Tap to toggle HUD */}
-      <Pressable
-        style={StyleSheet.absoluteFill}
-        onPress={() => {
-          if (drawerOpen) setDrawerOpen(false);
-          else setHudVisible((v) => !v);
-        }}
-      />
+      {/* Gesture Surface: Pan (Brightness/Volume), LongPress (2x), DoubleTap (+/-10s), SingleTap (HUD) */}
+      <GestureDetector gesture={playerGestures}>
+        <View style={StyleSheet.absoluteFill} />
+      </GestureDetector>
+
+      {/* 2x Hold Pill */}
+      {isHold2x ? (
+        <View style={[styles.hold2xWrap, { top: Math.max(insets.top + 14, 24) }]} pointerEvents="none">
+          <LiquidGlassSurface style={styles.hold2xPill} tintColor="rgba(16, 16, 20, 0.85)">
+            <PrismIcon name="forward.fill" size={12} color="#D4AF7A" />
+            <Text style={styles.hold2xText}>2x Hızda</Text>
+          </LiquidGlassSurface>
+        </View>
+      ) : null}
+
+      {/* Brightness / Volume OSD */}
+      {osdIndicator ? (
+        <View style={[styles.osdWrap, { top: Math.max(insets.top + 52, 64) }]} pointerEvents="none">
+          <LiquidGlassSurface style={styles.osdPill} tintColor="rgba(16, 16, 20, 0.85)">
+            <PrismIcon
+              name={
+                osdIndicator.kind === 'brightness'
+                  ? 'sun.max.fill'
+                  : osdIndicator.value <= 0.01
+                    ? 'speaker.slash'
+                    : 'speaker.wave.2.fill'
+              }
+              size={16}
+              color="#FFFFFF"
+            />
+            <View style={styles.osdBarTrack}>
+              <View
+                style={[
+                  styles.osdBarFill,
+                  { width: `${Math.round(osdIndicator.value * 100)}%` },
+                ]}
+              />
+            </View>
+            <Text style={styles.osdValText}>{Math.round(osdIndicator.value * 100)}%</Text>
+          </LiquidGlassSurface>
+        </View>
+      ) : null}
+
+      {/* Double-tap Seek Toast */}
+      {seekToast ? (
+        <View style={styles.seekToastWrap} pointerEvents="none">
+          <LiquidGlassSurface style={styles.seekToastPill} tintColor="rgba(16, 16, 20, 0.85)">
+            <PrismIcon
+              name={seekToast === '-10 sn' ? 'gobackward.10' : 'goforward.10'}
+              size={16}
+              color="#FFFFFF"
+            />
+            <Text style={styles.seekToastText}>{seekToast}</Text>
+          </LiquidGlassSurface>
+        </View>
+      ) : null}
+
+      {/* Screen Lock Unlock Pill */}
+      {screenLocked && unlockHintVisible ? (
+        <View
+          style={[styles.lockOverlayWrap, { bottom: Math.max(insets.bottom + 24, 34) }]}
+          pointerEvents="box-none"
+        >
+          <PrismPressable
+            onPress={() => {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+              setScreenLocked(false);
+              setUnlockHintVisible(false);
+              setHudVisible(true);
+            }}
+            accessibilityLabel="Ekran Kilidini Aç"
+          >
+            <LiquidGlassSurface style={styles.unlockPill} tintColor="rgba(22, 22, 26, 0.88)" interactive>
+              <PrismIcon name="lock.open.fill" size={16} color="#D4AF7A" />
+              <Text style={styles.unlockPillText}>Kilidi Aç</Text>
+            </LiquidGlassSurface>
+          </PrismPressable>
+        </View>
+      ) : null}
+
+      {/* Auto Next Episode Countdown Pill */}
+      {autoNextCountdown !== null && nextEpisode && !screenLocked && !drawerOpen ? (
+        <View
+          style={[
+            styles.autoNextWrap,
+            {
+              bottom: hudVisible ? Math.max(insets.bottom + 148, 160) : Math.max(insets.bottom + 22, 30),
+              right: Math.max(insets.right, 22),
+            },
+          ]}
+          pointerEvents="box-none"
+        >
+          <LiquidGlassSurface style={styles.autoNextCard} tintColor="rgba(18, 18, 22, 0.9)" interactive>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.autoNextTitle}>
+                Sonraki Bölüm ({autoNextCountdown})
+              </Text>
+              <Text style={styles.autoNextSub} numberOfLines={1}>
+                S{nextEpisode.seasonNum} B{nextEpisode.episodeNum} • {nextEpisode.title}
+              </Text>
+            </View>
+            <PrismPressable
+              style={styles.autoNextCancelBtn}
+              onPress={() => {
+                setAutoNextCountdown(null);
+                setAutoNextDismissedId(nowPlaying.id);
+              }}
+              accessibilityLabel="İptal"
+            >
+              <PrismIcon name="xmark" size={13} color={PRISM_COLORS.textSecondary} />
+            </PrismPressable>
+            <PrismPressable
+              style={styles.autoNextPlayBtn}
+              onPress={playNextEpisode}
+              accessibilityLabel="Şimdi Geç"
+            >
+              <PrismIcon name="forward.end.fill" size={13} color="#000000" />
+            </PrismPressable>
+          </LiquidGlassSurface>
+        </View>
+      ) : null}
 
       {isBuffering ? (
         <View style={styles.bufferOverlay} pointerEvents="none">
@@ -586,7 +942,7 @@ export default function PlayerScreen() {
       ) : null}
 
       {/* HUD Overlay */}
-      {hudVisible && !drawerOpen ? (
+      {hudVisible && !drawerOpen && !screenLocked ? (
         <View
           style={[
             styles.hudLayer,
@@ -664,6 +1020,33 @@ export default function PlayerScreen() {
 
                   <PrismPressable
                     style={styles.capsuleIconBtn}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setSleepMenuOpen((v) => !v);
+                    }}
+                    accessibilityLabel="Uyku Zamanlayıcısı"
+                  >
+                    <PrismIcon
+                      name={sleepTarget ? 'moon.fill' : 'moon'}
+                      size={16}
+                      color={sleepTarget ? '#D4AF7A' : '#FFFFFF'}
+                    />
+                  </PrismPressable>
+                  <PrismPressable
+                    style={styles.capsuleIconBtn}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setScreenLocked(true);
+                      setHudVisible(false);
+                      setSleepMenuOpen(false);
+                      setUnlockHintVisible(true);
+                    }}
+                    accessibilityLabel="Ekran Kilidi"
+                  >
+                    <PrismIcon name="lock.fill" size={15} color="#FFFFFF" />
+                  </PrismPressable>
+                  <PrismPressable
+                    style={styles.capsuleIconBtn}
                     onPress={() => router.push('/multiview')}
                   >
                     <PrismIcon name="rectangle.grid.2x2" size={16} color="#FFFFFF" />
@@ -672,6 +1055,69 @@ export default function PlayerScreen() {
               </LiquidGlassSurface>
             </View>
           </View>
+
+          {/* Active Sleep Timer Status Pill */}
+          {sleepTarget ? (
+            <View style={styles.sleepBadgeRow} pointerEvents="none">
+              <LiquidGlassSurface style={styles.sleepBadgePill} tintColor="rgba(16, 16, 20, 0.8)">
+                <PrismIcon name="moon.fill" size={11} color="#D4AF7A" />
+                <Text style={styles.sleepBadgeText}>
+                  {sleepTarget.type === 'episode_end'
+                    ? 'Bölüm Sonunda Durdur'
+                    : `Uyku: ${fmtTime(sleepRemainingSec)}`}
+                </Text>
+              </LiquidGlassSurface>
+            </View>
+          ) : null}
+
+          {/* Sleep Timer Menu Popover */}
+          {sleepMenuOpen ? (
+            <LiquidGlassSurface
+              style={styles.sleepMenuCard}
+              tintColor="rgba(18, 18, 22, 0.9)"
+            >
+              <Text style={styles.nerdStatsTitle}>UYKU ZAMANLAYICISI</Text>
+              <View style={styles.sleepOptionList}>
+                {(
+                  [
+                    { key: 'off', label: 'Kapalı', minutes: 0 },
+                    { key: '15', label: '15 dk', minutes: 15 },
+                    { key: '30', label: '30 dk', minutes: 30 },
+                    { key: '60', label: '60 dk', minutes: 60 },
+                    { key: 'ep', label: 'Bölüm Sonunda', minutes: -1 },
+                  ] as const
+                ).map((opt) => {
+                  const active =
+                    (opt.key === 'off' && !sleepTarget) ||
+                    (opt.key === 'ep' && sleepTarget?.type === 'episode_end');
+                  return (
+                    <PrismPressable
+                      key={opt.key}
+                      style={[styles.sleepOptBtn, active && styles.sleepOptBtnActive]}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        if (opt.minutes === 0) {
+                          setSleepTarget(null);
+                        } else if (opt.minutes === -1) {
+                          setSleepTarget({ type: 'episode_end' });
+                        } else {
+                          setSleepTarget({
+                            type: 'timer',
+                            endsAt: Date.now() + opt.minutes * 60 * 1000,
+                          });
+                        }
+                        setSleepMenuOpen(false);
+                      }}
+                    >
+                      <Text style={[styles.sleepOptText, active && styles.sleepOptTextActive]}>
+                        {opt.label}
+                      </Text>
+                    </PrismPressable>
+                  );
+                })}
+              </View>
+            </LiquidGlassSurface>
+          ) : null}
 
           {/* Nerd Stats Floating Liquid Glass Card */}
           {nerdStatsOpen ? (
@@ -1532,6 +1978,183 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   rateChipTextActive: {
+    color: '#000000',
+  },
+  hold2xWrap: {
+    position: 'absolute',
+    alignSelf: 'center',
+    zIndex: 30,
+  },
+  hold2xPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 9999,
+  },
+  hold2xText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  osdWrap: {
+    position: 'absolute',
+    alignSelf: 'center',
+    zIndex: 30,
+  },
+  osdPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 9999,
+    minWidth: 170,
+  },
+  osdBarTrack: {
+    flex: 1,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    overflow: 'hidden',
+  },
+  osdBarFill: {
+    height: '100%',
+    borderRadius: 2,
+    backgroundColor: '#FFFFFF',
+  },
+  osdValText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '600',
+    minWidth: 34,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  seekToastWrap: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 25,
+  },
+  seekToastPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 9999,
+  },
+  seekToastText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  lockOverlayWrap: {
+    position: 'absolute',
+    alignSelf: 'center',
+    zIndex: 40,
+  },
+  unlockPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 9999,
+  },
+  unlockPillText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  autoNextWrap: {
+    position: 'absolute',
+    zIndex: 35,
+  },
+  autoNextCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 16,
+    maxWidth: 310,
+  },
+  autoNextTitle: {
+    color: '#D4AF7A',
+    fontSize: 12,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  autoNextSub: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  autoNextCancelBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  autoNextPlayBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sleepBadgeRow: {
+    alignSelf: 'flex-end',
+    marginTop: 4,
+  },
+  sleepBadgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 9999,
+  },
+  sleepBadgeText: {
+    color: '#D4AF7A',
+    fontSize: 11,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  sleepMenuCard: {
+    alignSelf: 'flex-end',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+    minWidth: 190,
+  },
+  sleepOptionList: {
+    gap: 6,
+  },
+  sleepOptBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  sleepOptBtnActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  sleepOptText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  sleepOptTextActive: {
     color: '#000000',
   },
 });
