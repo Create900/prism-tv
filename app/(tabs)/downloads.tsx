@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrismPressable } from '@/components/PrismPressable';
 import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
-import { BENTO_CARD_STYLE, PRISM_COLORS } from '@/theme/prismTheme';
+import { PRISM_COLORS } from '@/theme/prismTheme';
 import {
   formatBytes,
   getOfflineStorageStats,
@@ -58,7 +58,7 @@ export default function DownloadsTabScreen() {
 
   const handlePlay = (item: DownloadItem) => {
     if (item.status !== 'done' || !item.localUri) {
-      Alert.alert('Henüz Hazır Değil', 'Bu dosya henüz indirilmedi. Lütfen indirmeyi tamamlayın.');
+      Alert.alert('Henüz hazır değil', 'Bu dosya henüz indirilmedi.');
       return;
     }
     const playUri = item.localUri;
@@ -71,7 +71,7 @@ export default function DownloadsTabScreen() {
       streamUrl: playUri,
       backdropUrl: item.backdropUrl,
       engineHint: isAvPlayerFile(playUri) ? 'AVPlayer' : 'VLCKit',
-      epgNow: 'Çevrimdışı Dosya',
+      epgNow: 'Çevrimdışı',
     });
     router.push('/player');
   };
@@ -82,73 +82,53 @@ export default function DownloadsTabScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 14, paddingBottom: (nowPlaying ? 170 : 108) + insets.bottom },
+          { paddingTop: insets.top + 16, paddingBottom: (nowPlaying ? 168 : 104) + insets.bottom },
         ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <View>
-            <Text style={styles.kicker}>ÇEVRİMDIŞI KASA</Text>
-            <Text style={styles.title}>İndirilenler</Text>
-          </View>
+          <Text style={styles.title}>İndirilenler</Text>
           <PrismPressable style={styles.settingsOrb} onPress={() => router.push('/settings')}>
             <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
           </PrismPressable>
         </View>
 
-        {/* Bento Depolama Gösterge Kartı (Storage Gauge) */}
-        <View style={styles.gaugeCard}>
-          <View style={styles.gaugeTop}>
-            <View>
-              <Text style={styles.gaugeLabel}>KULLANILAN DEPOLAMA</Text>
-              <Text style={styles.gaugeValue}>{formatBytes(diskStats.usedBytes)}</Text>
-            </View>
-            <View style={styles.gaugePctBadge}>
-              <Text style={styles.gaugePctText}>%{Math.round(usedPercent)}</Text>
-            </View>
+        <View style={styles.storageGroup}>
+          <View style={styles.storageRow}>
+            <Text style={styles.storageLabel}>Kullanılan alan</Text>
+            <Text style={styles.storageValue}>{formatBytes(diskStats.usedBytes)}</Text>
           </View>
 
           <View style={styles.gaugeTrack}>
             <View style={[styles.gaugeFill, { width: `${usedPercent}%` }]} />
           </View>
 
-          <View style={styles.gaugeStatsRow}>
-            <View style={styles.gaugeStatPill}>
-              <Ionicons name="checkmark-circle" size={14} color={PRISM_COLORS.emeraldOk} />
-              <Text style={styles.gaugeStatText}>{doneCount} Hazır</Text>
-            </View>
-            <View style={styles.gaugeStatPill}>
-              <Ionicons name="cloud-download-outline" size={14} color={PRISM_COLORS.titanium} />
-              <Text style={styles.gaugeStatText}>{downloads.length} Toplam</Text>
-            </View>
-            <View style={styles.gaugeStatPill}>
-              <Ionicons name="disc-outline" size={14} color={PRISM_COLORS.textMuted} />
-              <Text style={styles.gaugeStatText}>
-                {diskStats.freeBytes > 0 ? `${formatBytes(diskStats.freeBytes)} Boş` : 'Hazır'}
-              </Text>
-            </View>
-          </View>
+          <Text style={styles.storageSub}>
+            {doneCount} hazır · {downloads.length} toplam
+            {diskStats.freeBytes > 0 ? ` · ${formatBytes(diskStats.freeBytes)} boş` : ''}
+          </Text>
         </View>
 
-        <Text style={styles.sectionKicker}>ÇEVRİMDIŞI MEDYA KARTLARI</Text>
+        <Text style={styles.sectionTitle}>Çevrimdışı içerikler</Text>
 
         {downloads.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Ionicons name="cloud-download-outline" size={32} color={PRISM_COLORS.titanium} />
-            <Text style={styles.emptyTitle}>Çevrimdışı Arşiv Boş</Text>
+          <View style={styles.emptyGroup}>
+            <Ionicons name="arrow-down-circle-outline" size={28} color={PRISM_COLORS.textMuted} />
+            <Text style={styles.emptyTitle}>İndirilen içerik yok</Text>
             <Text style={styles.emptySub}>
               Film veya dizi detay ekranından içerikleri indirip internetsiz izleyebilirsiniz.
             </Text>
           </View>
         ) : (
-          <View style={styles.cardsList}>
-            {downloads.map((item) => {
+          <View style={styles.listGroup}>
+            {downloads.map((item, idx) => {
               const pct = Math.round((item.progress || 0) * 100);
               const isDone = item.status === 'done';
               const isDownloading = item.status === 'downloading';
+              const isLast = idx === downloads.length - 1;
 
               return (
-                <View key={item.id} style={styles.mediaCard}>
+                <View key={item.id} style={[styles.mediaRow, !isLast && styles.rowBorder]}>
                   <PrismPressable style={styles.mediaMain} onPress={() => handlePlay(item)}>
                     <View style={styles.posterBox}>
                       {item.backdropUrl ? (
@@ -158,66 +138,41 @@ export default function DownloadsTabScreen() {
                           contentFit="cover"
                         />
                       ) : (
-                        <Ionicons name="film-outline" size={22} color={PRISM_COLORS.titanium} />
+                        <Ionicons name="film-outline" size={20} color={PRISM_COLORS.textMuted} />
                       )}
                     </View>
 
                     <View style={styles.mediaBody}>
-                      <View style={styles.mediaTopRow}>
-                        <Text style={styles.mediaTitle} numberOfLines={1}>
-                          {item.title}
-                        </Text>
-                        <View
-                          style={[
-                            styles.statusBadge,
-                            isDone ? styles.statusDone : styles.statusActive,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.statusText,
-                              isDone ? styles.statusTextDone : styles.statusTextActive,
-                            ]}
-                          >
-                            {isDone ? 'HAZIR' : isDownloading ? `%${pct}` : 'DURAKLATILDI'}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <Text style={styles.mediaSub} numberOfLines={1}>
-                        {item.sizeLabel || 'Medya'} · {item.subtitle || 'Çevrimdışı'}
+                      <Text style={styles.mediaTitle} numberOfLines={1}>
+                        {item.title}
                       </Text>
-
-                      <View style={styles.progressTrack}>
-                        <View
-                          style={[
-                            styles.progressFill,
-                            { width: `${pct}%` },
-                            isDone && styles.progressFillDone,
-                          ]}
-                        />
-                      </View>
+                      <Text style={styles.mediaSub} numberOfLines={1}>
+                        {item.sizeLabel || 'Medya'} ·{' '}
+                        {isDone ? 'Hazır' : isDownloading ? `%${pct}` : 'Duraklatıldı'}
+                      </Text>
+                      {!isDone ? (
+                        <View style={styles.progressTrack}>
+                          <View style={[styles.progressFill, { width: `${pct}%` }]} />
+                        </View>
+                      ) : null}
                     </View>
                   </PrismPressable>
 
-                  {/* Capsule Control Buttons */}
-                  <View style={styles.capsuleControls}>
+                  <View style={styles.rowActions}>
                     {isDone ? (
-                      <PrismPressable style={styles.capsulePrimary} onPress={() => handlePlay(item)}>
+                      <PrismPressable style={styles.actionPrimary} onPress={() => handlePlay(item)}>
                         <Ionicons name="play" size={14} color="#000000" />
-                        <Text style={styles.capsulePrimaryText}>Oynat</Text>
                       </PrismPressable>
                     ) : isDownloading ? (
                       <PrismPressable
-                        style={styles.capsuleSecondary}
+                        style={styles.actionSecondary}
                         onPress={() => pauseOfflineDownload(item, updateDownloadProgress)}
                       >
-                        <Ionicons name="pause" size={14} color={PRISM_COLORS.titanium} />
-                        <Text style={styles.capsuleSecondaryText}>Duraklat</Text>
+                        <Ionicons name="pause" size={14} color="#FFFFFF" />
                       </PrismPressable>
                     ) : (
                       <PrismPressable
-                        style={styles.capsulePrimary}
+                        style={styles.actionPrimary}
                         onPress={() =>
                           item.resumableData
                             ? resumeOfflineDownload(item, updateDownloadProgress)
@@ -225,19 +180,18 @@ export default function DownloadsTabScreen() {
                         }
                       >
                         <Ionicons name="play" size={14} color="#000000" />
-                        <Text style={styles.capsulePrimaryText}>Devam Et</Text>
                       </PrismPressable>
                     )}
 
                     <PrismPressable
-                      style={styles.capsuleDelete}
+                      style={styles.actionDelete}
                       onPress={async () => {
                         await removeOfflineDownload(item);
                         removeDownloadState(item.id);
                       }}
                       accessibilityLabel="İndirmeyi sil"
                     >
-                      <Ionicons name="trash-outline" size={15} color="#FCA5A5" />
+                      <Ionicons name="trash-outline" size={15} color={PRISM_COLORS.textMuted} />
                     </PrismPressable>
                   </View>
                 </View>
@@ -252,108 +206,73 @@ export default function DownloadsTabScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: PRISM_COLORS.oledBlack },
-  content: { paddingHorizontal: 14, gap: 16 },
+  content: { paddingHorizontal: 16, gap: 20 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  kicker: {
-    color: PRISM_COLORS.titanium,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-  },
   title: {
     color: PRISM_COLORS.textPrimary,
-    fontSize: 28,
-    fontWeight: '800',
+    fontSize: 32,
+    fontWeight: '600',
     letterSpacing: -0.5,
   },
   settingsOrb: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  gaugeCard: {
-    ...BENTO_CARD_STYLE,
-    borderColor: PRISM_COLORS.titaniumBorder,
-    padding: 18,
-    gap: 14,
+  storageGroup: {
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderRadius: 14,
+    padding: 16,
+    gap: 10,
   },
-  gaugeTop: {
+  storageRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'baseline',
     justifyContent: 'space-between',
   },
-  gaugeLabel: {
-    color: PRISM_COLORS.textMuted,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.9,
+  storageLabel: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 14,
+    fontWeight: '400',
   },
-  gaugeValue: {
+  storageValue: {
     color: PRISM_COLORS.textPrimary,
-    fontSize: 26,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  gaugePctBadge: {
-    backgroundColor: PRISM_COLORS.titaniumMuted,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.titaniumBorder,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-  },
-  gaugePctText: {
-    color: PRISM_COLORS.titaniumBright,
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: 18,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   gaugeTrack: {
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: PRISM_COLORS.bentoElevated,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     overflow: 'hidden',
   },
   gaugeFill: {
     height: '100%',
-    borderRadius: 5,
-    backgroundColor: PRISM_COLORS.titanium,
+    borderRadius: 2,
+    backgroundColor: '#FFFFFF',
   },
-  gaugeStatsRow: {
-    flexDirection: 'row',
-    gap: 8,
+  storageSub: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
-  gaugeStatPill: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderRadius: 12,
-    paddingVertical: 8,
+  sectionTitle: {
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 18,
+    fontWeight: '600',
+    marginBottom: -8,
   },
-  gaugeStatText: {
-    color: PRISM_COLORS.textSecondary,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  sectionKicker: {
-    color: PRISM_COLORS.titanium,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-  },
-  emptyCard: {
-    ...BENTO_CARD_STYLE,
+  emptyGroup: {
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderRadius: 14,
     padding: 28,
     alignItems: 'center',
     gap: 8,
@@ -361,7 +280,7 @@ const styles = StyleSheet.create({
   emptyTitle: {
     color: PRISM_COLORS.textPrimary,
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '500',
   },
   emptySub: {
     color: PRISM_COLORS.textMuted,
@@ -369,118 +288,84 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
   },
-  cardsList: { gap: 12 },
-  mediaCard: {
-    ...BENTO_CARD_STYLE,
+  listGroup: {
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
+  mediaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     padding: 12,
-    gap: 12,
+    gap: 10,
+  },
+  rowBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: PRISM_COLORS.bentoBorder,
   },
   mediaMain: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
   posterBox: {
-    width: 62,
-    height: 84,
-    borderRadius: 14,
+    width: 48,
+    height: 72,
+    borderRadius: 8,
     backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
   posterImg: { width: '100%', height: '100%' },
-  mediaBody: { flex: 1, gap: 6 },
-  mediaTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
+  mediaBody: { flex: 1, gap: 4 },
   mediaTitle: {
     color: PRISM_COLORS.textPrimary,
     fontSize: 15,
-    fontWeight: '700',
-    flex: 1,
+    fontWeight: '500',
   },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  statusDone: {
-    backgroundColor: 'rgba(48, 209, 88, 0.14)',
-  },
-  statusActive: {
-    backgroundColor: PRISM_COLORS.titaniumMuted,
-  },
-  statusText: { fontSize: 10, fontWeight: '800' },
-  statusTextDone: { color: PRISM_COLORS.emeraldOk },
-  statusTextActive: { color: PRISM_COLORS.titaniumBright },
   mediaSub: {
     color: PRISM_COLORS.textMuted,
-    fontSize: 12,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
   },
   progressTrack: {
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: PRISM_COLORS.bentoElevated,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     overflow: 'hidden',
+    marginTop: 4,
   },
   progressFill: {
     height: '100%',
-    backgroundColor: PRISM_COLORS.titanium,
-    borderRadius: 3,
+    backgroundColor: '#FFFFFF',
   },
-  progressFillDone: {
-    backgroundColor: PRISM_COLORS.emeraldOk,
-  },
-  capsuleControls: {
+  rowActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  capsulePrimary: {
-    flex: 1,
-    height: 38,
-    borderRadius: 999,
-    backgroundColor: PRISM_COLORS.titanium,
-    flexDirection: 'row',
+  actionPrimary: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
   },
-  capsulePrimaryText: {
-    color: '#000000',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  capsuleSecondary: {
-    flex: 1,
-    height: 38,
-    borderRadius: 999,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.titaniumBorder,
-    flexDirection: 'row',
+  actionSecondary: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
   },
-  capsuleSecondaryText: {
-    color: PRISM_COLORS.titanium,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  capsuleDelete: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(239, 68, 68, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.25)',
+  actionDelete: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },

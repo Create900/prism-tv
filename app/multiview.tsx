@@ -18,7 +18,7 @@ import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
 import { getStreamsPage } from '@/db/database';
 import { verifyXtreamAccount } from '@/providers/xtreamAdapter';
-import { BENTO_CARD_STYLE, PRISM_COLORS } from '@/theme/prismTheme';
+import { PRISM_COLORS } from '@/theme/prismTheme';
 import { StreamItem } from '@/types/iptv';
 
 export default function MultiviewScreen() {
@@ -102,13 +102,13 @@ export default function MultiviewScreen() {
               onPress={() => setCount(n)}
             >
               <Text style={[styles.modeText, count === n && styles.modeTextActive]}>
-                {n}'lü Ekran
+                {n}'lü ekran
               </Text>
             </PrismPressable>
           ))}
         </View>
 
-        {maxConn ? <Text style={styles.connText}>Max {maxConn} Bağlantı</Text> : null}
+        {maxConn ? <Text style={styles.connText}>En fazla {maxConn} bağlantı</Text> : null}
       </View>
 
       <View style={styles.grid}>
@@ -136,7 +136,7 @@ export default function MultiviewScreen() {
                 </Text>
                 <View style={styles.cellBtns}>
                   <PrismPressable style={styles.cellMiniBtn} onPress={() => setPickerSlot(idx)}>
-                    <Ionicons name="swap-horizontal" size={13} color={PRISM_COLORS.titanium} />
+                    <Ionicons name="swap-horizontal" size={13} color="#FFFFFF" />
                   </PrismPressable>
                   <PrismPressable
                     style={styles.cellMiniBtn}
@@ -158,7 +158,7 @@ export default function MultiviewScreen() {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Kanal Seç</Text>
+              <Text style={styles.modalTitle}>Kanal seç</Text>
               <PrismPressable onPress={() => setPickerSlot(null)}>
                 <Ionicons name="close" size={20} color="#FFFFFF" />
               </PrismPressable>
@@ -189,56 +189,60 @@ export default function MultiviewScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#000000', paddingHorizontal: 10, gap: 10 },
+  root: { flex: 1, backgroundColor: '#000000', paddingHorizontal: 12, gap: 10 },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   orbBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   modeGroup: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 4,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    padding: 3,
+    borderRadius: 18,
+  },
+  modePill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15 },
+  modePillActive: { backgroundColor: '#FFFFFF' },
+  modeText: { color: PRISM_COLORS.textSecondary, fontSize: 13, fontWeight: '500' },
+  modeTextActive: { color: '#000000', fontWeight: '600' },
+  connText: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 12,
+    marginLeft: 'auto',
+    fontVariant: ['tabular-nums'],
+  },
+  grid: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  cell: {
     backgroundColor: PRISM_COLORS.bentoBase,
-    padding: 4,
-    borderRadius: 999,
+    borderRadius: 12,
+    overflow: 'hidden',
+    justifyContent: 'flex-end',
     borderWidth: 1,
     borderColor: PRISM_COLORS.bentoBorder,
   },
-  modePill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
-  modePillActive: { backgroundColor: PRISM_COLORS.titanium },
-  modeText: { color: PRISM_COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
-  modeTextActive: { color: '#000000', fontWeight: '800' },
-  connText: { color: PRISM_COLORS.textMuted, fontSize: 11, marginLeft: 'auto' },
-  grid: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  cell: {
-    ...BENTO_CARD_STYLE,
-    overflow: 'hidden',
-    justifyContent: 'flex-end',
-  },
   cellHalf: { width: '100%', height: '48.5%' },
   cellQuarter: { width: '48.8%', height: '48.5%' },
-  cellActive: { borderColor: PRISM_COLORS.titanium, borderWidth: 1.5 },
+  cellActive: { borderColor: '#FFFFFF', borderWidth: 1.5 },
   cellFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(13, 14, 18, 0.88)',
+    backgroundColor: 'rgba(17, 17, 19, 0.88)',
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  cellTitle: { color: '#FFFFFF', fontSize: 12, fontWeight: '700', flex: 1 },
+  cellTitle: { color: '#FFFFFF', fontSize: 12, fontWeight: '500', flex: 1 },
   cellBtns: { flexDirection: 'row', gap: 6 },
   cellMiniBtn: {
     width: 26,
     height: 26,
     borderRadius: 8,
-    backgroundColor: PRISM_COLORS.bentoElevated,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -249,19 +253,21 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   modalCard: {
-    ...BENTO_CARD_STYLE,
-    borderColor: PRISM_COLORS.titaniumBorder,
-    padding: 16,
-    gap: 12,
-  },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  modalTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
-  pickRow: {
-    paddingVertical: 11,
-    paddingHorizontal: 12,
     backgroundColor: PRISM_COLORS.bentoElevated,
-    borderRadius: 10,
-    marginBottom: 6,
+    borderRadius: 16,
+    padding: 16,
+    gap: 10,
   },
-  pickText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  modalTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '600' },
+  pickRow: {
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: PRISM_COLORS.bentoBorder,
+  },
+  pickText: { color: '#FFFFFF', fontSize: 15 },
 });

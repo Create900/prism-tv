@@ -39,10 +39,7 @@ export function BentoBottomSheet({
         <View style={styles.sheet}>
           <View style={styles.handle} />
           <View style={styles.headerRow}>
-            <View>
-              <Text style={styles.kicker}>BENTO KATEGORİ IZGARASI</Text>
-              <Text style={styles.title}>{title}</Text>
-            </View>
+            <Text style={styles.title}>{title}</Text>
             <PrismPressable style={styles.closeBtn} onPress={onClose} accessibilityLabel="Kapat">
               <Ionicons name="close" size={18} color={PRISM_COLORS.textPrimary} />
             </PrismPressable>
@@ -56,11 +53,6 @@ export function BentoBottomSheet({
                 onClose();
               }}
             >
-              <Ionicons
-                name="grid-outline"
-                size={15}
-                color={!selectedId && !favoritesOnly ? '#000000' : PRISM_COLORS.textPrimary}
-              />
               <Text
                 style={[
                   styles.quickPillText,
@@ -79,11 +71,6 @@ export function BentoBottomSheet({
                   onClose();
                 }}
               >
-                <Ionicons
-                  name="star"
-                  size={15}
-                  color={favoritesOnly ? '#000000' : PRISM_COLORS.titanium}
-                />
                 <Text
                   style={[styles.quickPillText, favoritesOnly && styles.quickPillTextActive]}
                 >
@@ -95,36 +82,44 @@ export function BentoBottomSheet({
 
           <ScrollView
             style={styles.scroll}
-            contentContainerStyle={styles.grid}
+            contentContainerStyle={styles.listGroup}
             showsVerticalScrollIndicator={false}
           >
-            {categories.map((cat) => {
+            {categories.map((cat, idx) => {
               const active = selectedId === cat.id && !favoritesOnly;
               const locked = cat.isLocked && !unlockedIds[cat.id];
+              const isLast = idx === categories.length - 1;
               return (
                 <PrismPressable
                   key={cat.id}
-                  style={[styles.bentoTile, active && styles.bentoTileActive]}
+                  style={[
+                    styles.catRow,
+                    !isLast && styles.catRowBorder,
+                    active && styles.catRowActive,
+                  ]}
                   onPress={() => {
                     onSelectCategory(cat);
                     onClose();
                   }}
                 >
-                  <View style={styles.tileTop}>
-                    <View style={[styles.tileBadge, active && styles.tileBadgeActive]}>
-                      <Ionicons
-                        name={locked ? 'lock-closed' : 'folder-open-outline'}
-                        size={14}
-                        color={active ? '#000000' : PRISM_COLORS.titanium}
-                      />
-                    </View>
+                  <View style={styles.catLeft}>
+                    <Ionicons
+                      name={locked ? 'lock-closed-outline' : 'folder-outline'}
+                      size={16}
+                      color={active ? '#FFFFFF' : PRISM_COLORS.textMuted}
+                    />
+                    <Text style={[styles.catName, active && styles.catNameActive]} numberOfLines={1}>
+                      {cat.name}
+                    </Text>
+                  </View>
+                  <View style={styles.catRight}>
                     {typeof cat.itemCount === 'number' ? (
-                      <Text style={styles.tileCount}>{cat.itemCount}</Text>
+                      <Text style={styles.catCount}>{cat.itemCount}</Text>
+                    ) : null}
+                    {active ? (
+                      <Ionicons name="checkmark" size={16} color="#FFFFFF" />
                     ) : null}
                   </View>
-                  <Text style={[styles.tileName, active && styles.tileNameActive]} numberOfLines={2}>
-                    {cat.name}
-                  </Text>
                 </PrismPressable>
               );
             })}
@@ -138,140 +133,118 @@ export function BentoBottomSheet({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: PRISM_COLORS.titaniumBorder,
-    paddingHorizontal: 18,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 32,
     maxHeight: '76%',
   },
   handle: {
     alignSelf: 'center',
-    width: 42,
+    width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.22)',
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
     marginBottom: 14,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  kicker: {
-    color: PRISM_COLORS.titanium,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.1,
+    marginBottom: 16,
   },
   title: {
     color: PRISM_COLORS.textPrimary,
     fontSize: 20,
-    fontWeight: '700',
-    marginTop: 2,
+    fontWeight: '600',
   },
   closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   quickRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginBottom: 14,
+    gap: 8,
+    marginBottom: 16,
   },
   quickPill: {
     flex: 1,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
   quickPillActive: {
-    backgroundColor: PRISM_COLORS.titanium,
-    borderColor: PRISM_COLORS.titanium,
+    backgroundColor: '#FFFFFF',
   },
   quickPillText: {
     color: PRISM_COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
   quickPillTextActive: {
     color: '#000000',
+    fontWeight: '600',
   },
   scroll: {
     flexGrow: 0,
   },
-  grid: {
+  listGroup: {
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  catRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    height: 48,
+  },
+  catRowBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: PRISM_COLORS.bentoBorder,
+  },
+  catRowActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  catLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
-    paddingBottom: 10,
+    marginRight: 8,
   },
-  bentoTile: {
-    width: '48.4%',
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
-    padding: 12,
-    minHeight: 82,
-    justifyContent: 'space-between',
+  catName: {
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 15,
+    fontWeight: '400',
+    flex: 1,
   },
-  bentoTileActive: {
-    backgroundColor: PRISM_COLORS.titaniumMuted,
-    borderColor: PRISM_COLORS.titanium,
+  catNameActive: {
+    fontWeight: '600',
   },
-  tileTop: {
+  catRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
+    gap: 8,
   },
-  tileBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
-    backgroundColor: 'rgba(212, 175, 122, 0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tileBadgeActive: {
-    backgroundColor: PRISM_COLORS.titanium,
-  },
-  tileCount: {
+  catCount: {
     color: PRISM_COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  tileName: {
-    color: PRISM_COLORS.textPrimary,
     fontSize: 13,
-    fontWeight: '600',
-    lineHeight: 17,
-  },
-  tileNameActive: {
-    color: PRISM_COLORS.titaniumBright,
-    fontWeight: '700',
+    fontWeight: '400',
+    fontVariant: ['tabular-nums'],
   },
 });

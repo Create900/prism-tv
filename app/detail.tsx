@@ -16,7 +16,7 @@ import * as Haptics from 'expo-haptics';
 import { usePrismStore } from '@/store/usePrismStore';
 import { PrismPressable } from '@/components/PrismPressable';
 import { SpatialBackdrop } from '@/components/SpatialBackdrop';
-import { BENTO_CARD_STYLE, PRISM_COLORS } from '@/theme/prismTheme';
+import { PRISM_COLORS } from '@/theme/prismTheme';
 import { getStreamById, getWatchProgressForSeries, getWatchProgressForStream } from '@/db/database';
 import { fetchXtreamSeriesEpisodes, fetchXtreamVodInfo } from '@/providers/xtreamAdapter';
 import {
@@ -105,7 +105,7 @@ export default function DetailScreen() {
   if (loading) {
     return (
       <View style={[styles.root, styles.center]}>
-        <ActivityIndicator color={PRISM_COLORS.titanium} size="large" />
+        <ActivityIndicator color="#FFFFFF" size="large" />
       </View>
     );
   }
@@ -115,7 +115,7 @@ export default function DetailScreen() {
       <View style={[styles.root, styles.center]}>
         <Text style={{ color: '#fff', fontSize: 15 }}>İçerik bulunamadı.</Text>
         <PrismPressable style={styles.primaryBtn} onPress={() => router.back()}>
-          <Text style={styles.primaryBtnText}>Geri Dön</Text>
+          <Text style={styles.primaryBtnText}>Geri dön</Text>
         </PrismPressable>
       </View>
     );
@@ -131,9 +131,11 @@ export default function DetailScreen() {
   const duration = vodInfo?.durationLabel || item.durationLabel;
   const resumeSec = progress && !progress.completed ? progress.positionSec : 0;
 
+  const metaLine = [year, genre, duration, rating ? `★ ${rating}` : null].filter(Boolean).join(' · ');
+
   const handleDownload = async () => {
     if (isHlsDownloadUrl(item.streamUrl)) {
-      Alert.alert('HLS Akışı', 'm3u8 canlı/HLS akışları yerine MP4/MKV dosyaları indirilebilir.');
+      Alert.alert('HLS akışı', 'm3u8 canlı/HLS akışları yerine MP4/MKV dosyaları indirilebilir.');
       return;
     }
     if (isDownloadActive(item.id) || existingDl?.status === 'downloading') return;
@@ -160,7 +162,6 @@ export default function DetailScreen() {
         contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Full-Bleed Poster Hero */}
         <View style={styles.heroWrap}>
           {heroUri ? (
             <Image source={{ uri: heroUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
@@ -168,12 +169,12 @@ export default function DetailScreen() {
             <View style={[StyleSheet.absoluteFill, { backgroundColor: PRISM_COLORS.bentoBase }]} />
           )}
           <LinearGradient
-            colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0.1)', 'rgba(0,0,0,0.85)', '#000000']}
+            colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0.1)', 'rgba(0,0,0,0.86)', '#000000']}
             locations={[0, 0.35, 0.78, 1]}
             style={StyleSheet.absoluteFill}
           />
 
-          <View style={[styles.topNav, { paddingTop: insets.top + 10 }]}>
+          <View style={[styles.topNav, { paddingTop: insets.top + 12 }]}>
             <PrismPressable style={styles.orbBtn} onPress={() => router.back()}>
               <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
             </PrismPressable>
@@ -181,37 +182,17 @@ export default function DetailScreen() {
               <Ionicons
                 name={isFav ? 'star' : 'star-outline'}
                 size={19}
-                color={isFav ? PRISM_COLORS.titanium : '#FFFFFF'}
+                color="#FFFFFF"
               />
             </PrismPressable>
           </View>
         </View>
 
-        {/* Yüzen Konsol (Floating Bento Console) */}
-        <View style={styles.consoleCard}>
-          <View style={styles.metaChips}>
-            {rating ? (
-              <View style={styles.titaniumChip}>
-                <Ionicons name="star" size={11} color="#000000" />
-                <Text style={styles.titaniumChipText}>{rating}</Text>
-              </View>
-            ) : null}
-            {year ? (
-              <View style={styles.darkChip}>
-                <Text style={styles.darkChipText}>{year}</Text>
-              </View>
-            ) : null}
-            {duration ? (
-              <View style={styles.darkChip}>
-                <Text style={styles.darkChipText}>{duration}</Text>
-              </View>
-            ) : null}
-          </View>
-
+        <View style={styles.infoBlock}>
           <Text style={styles.title}>{item.name}</Text>
-          {genre ? <Text style={styles.genre}>{genre}</Text> : null}
+          {metaLine ? <Text style={styles.metaLine}>{metaLine}</Text> : null}
 
-          <View style={styles.consoleActions}>
+          <View style={styles.actionsRow}>
             <PrismPressable
               style={styles.primaryBtn}
               onPress={() => {
@@ -220,18 +201,18 @@ export default function DetailScreen() {
                 router.push('/player');
               }}
             >
-              <Ionicons name="play" size={17} color="#000000" />
+              <Ionicons name="play" size={16} color="#000000" />
               <Text style={styles.primaryBtnText}>
-                {resumeSec > 10 ? `Devam Et (${fmtTime(resumeSec)})` : 'Şimdi İzle'}
+                {resumeSec > 10 ? `Devam et (${fmtTime(resumeSec)})` : 'İzle'}
               </Text>
             </PrismPressable>
 
             {item.kind === 'movie' ? (
               <PrismPressable style={styles.secondaryBtn} onPress={handleDownload}>
                 <Ionicons
-                  name={existingDl?.status === 'done' ? 'checkmark-circle' : 'cloud-download-outline'}
+                  name={existingDl?.status === 'done' ? 'checkmark-circle' : 'arrow-down-circle-outline'}
                   size={18}
-                  color={PRISM_COLORS.titanium}
+                  color="#FFFFFF"
                 />
                 <Text style={styles.secondaryBtnText}>
                   {existingDl?.status === 'done'
@@ -247,12 +228,11 @@ export default function DetailScreen() {
           <Text style={styles.plot}>{plot}</Text>
         </View>
 
-        {/* Series Seasons & Episodes */}
         {item.kind === 'series' ? (
           <View style={styles.episodesWrap}>
-            <Text style={styles.sectionKicker}>SEZONLAR & BÖLÜMLER</Text>
+            <Text style={styles.sectionTitle}>Bölümler</Text>
             {epLoading ? (
-              <ActivityIndicator color={PRISM_COLORS.titanium} style={{ marginVertical: 20 }} />
+              <ActivityIndicator color="#FFFFFF" style={{ marginVertical: 20 }} />
             ) : episodes.length === 0 ? (
               <View style={styles.emptyEpCard}>
                 <Text style={styles.emptyEpText}>
@@ -275,7 +255,7 @@ export default function DetailScreen() {
                         onPress={() => setSelectedSeason(s)}
                       >
                         <Text style={[styles.seasonText, active && styles.seasonTextActive]}>
-                          {s}. Sezon
+                          {s}. sezon
                         </Text>
                       </PrismPressable>
                     );
@@ -283,13 +263,14 @@ export default function DetailScreen() {
                 </ScrollView>
 
                 <View style={styles.epList}>
-                  {currentSeasonEps.map((ep) => {
+                  {currentSeasonEps.map((ep, idx) => {
                     const wp = epProgressMap[ep.id];
                     const pct = wp && wp.durationSec > 0 ? Math.min(1, wp.positionSec / wp.durationSec) : 0;
+                    const isLast = idx === currentSeasonEps.length - 1;
                     return (
                       <PrismPressable
                         key={ep.id}
-                        style={styles.epCard}
+                        style={[styles.epRow, !isLast && styles.rowBorder]}
                         onPress={() => {
                           setNowPlaying(
                             {
@@ -304,9 +285,7 @@ export default function DetailScreen() {
                           router.push('/player');
                         }}
                       >
-                        <View style={styles.epNumBadge}>
-                          <Text style={styles.epNumText}>{ep.episodeNum}</Text>
-                        </View>
+                        <Text style={styles.epNumText}>{ep.episodeNum}</Text>
                         <View style={{ flex: 1, gap: 4 }}>
                           <Text style={styles.epTitle} numberOfLines={1}>
                             {ep.title}
@@ -320,7 +299,7 @@ export default function DetailScreen() {
                             </View>
                           ) : null}
                         </View>
-                        <Ionicons name="play-circle" size={26} color={PRISM_COLORS.titanium} />
+                        <Ionicons name="play" size={16} color={PRISM_COLORS.textMuted} />
                       </PrismPressable>
                     );
                   })}
@@ -341,124 +320,128 @@ const styles = StyleSheet.create({
   topNav: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
   },
   orbBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(13, 14, 18, 0.84)',
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorderStrong,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(28, 28, 30, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  consoleCard: {
-    ...BENTO_CARD_STYLE,
-    borderColor: PRISM_COLORS.titaniumBorder,
-    marginHorizontal: 14,
-    marginTop: -44,
-    padding: 18,
+  infoBlock: {
+    paddingHorizontal: 16,
+    marginTop: -24,
     gap: 10,
   },
-  metaChips: { flexDirection: 'row', gap: 8 },
-  titaniumChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: PRISM_COLORS.titanium,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
+  title: {
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 28,
+    fontWeight: '600',
+    letterSpacing: -0.4,
   },
-  titaniumChipText: { color: '#000000', fontSize: 11, fontWeight: '800' },
-  darkChip: {
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
+  metaLine: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: '400',
+    fontVariant: ['tabular-nums'],
   },
-  darkChipText: { color: PRISM_COLORS.textSecondary, fontSize: 11, fontWeight: '700' },
-  title: { color: PRISM_COLORS.textPrimary, fontSize: 24, fontWeight: '800', letterSpacing: -0.4 },
-  genre: { color: PRISM_COLORS.titanium, fontSize: 13, fontWeight: '600' },
-  consoleActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  actionsRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
   primaryBtn: {
     flex: 1.4,
-    height: 46,
-    borderRadius: 15,
-    backgroundColor: PRISM_COLORS.titanium,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 6,
   },
-  primaryBtnText: { color: '#000000', fontSize: 14, fontWeight: '800' },
+  primaryBtnText: { color: '#000000', fontSize: 15, fontWeight: '600' },
   secondaryBtn: {
     flex: 1,
-    height: 46,
-    borderRadius: 15,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.titaniumBorder,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 6,
   },
-  secondaryBtnText: { color: PRISM_COLORS.titanium, fontSize: 14, fontWeight: '700' },
-  plot: { color: PRISM_COLORS.textSecondary, fontSize: 13, lineHeight: 20, marginTop: 4 },
-  episodesWrap: { marginTop: 20, paddingHorizontal: 14, gap: 12 },
-  sectionKicker: {
-    color: PRISM_COLORS.titanium,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.1,
+  secondaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '500' },
+  plot: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 6,
   },
-  emptyEpCard: { ...BENTO_CARD_STYLE, padding: 16 },
+  episodesWrap: { marginTop: 24, paddingHorizontal: 16, gap: 12 },
+  sectionTitle: {
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  emptyEpCard: {
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderRadius: 12,
+    padding: 16,
+  },
   emptyEpText: { color: PRISM_COLORS.textMuted, fontSize: 13 },
   seasonRow: { gap: 8 },
   seasonPill: {
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 999,
+    borderRadius: 16,
   },
   seasonPillActive: {
-    backgroundColor: PRISM_COLORS.titanium,
-    borderColor: PRISM_COLORS.titanium,
+    backgroundColor: '#FFFFFF',
   },
-  seasonText: { color: PRISM_COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
-  seasonTextActive: { color: '#000000', fontWeight: '800' },
-  epList: { gap: 10 },
-  epCard: {
-    ...BENTO_CARD_STYLE,
+  seasonText: { color: PRISM_COLORS.textSecondary, fontSize: 13, fontWeight: '500' },
+  seasonTextActive: { color: '#000000', fontWeight: '600' },
+  epList: {
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
+  epRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
+    padding: 14,
     gap: 12,
   },
-  epNumBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: PRISM_COLORS.titaniumMuted,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.titaniumBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
+  rowBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: PRISM_COLORS.bentoBorder,
   },
-  epNumText: { color: PRISM_COLORS.titaniumBright, fontSize: 14, fontWeight: '800' },
-  epTitle: { color: PRISM_COLORS.textPrimary, fontSize: 14, fontWeight: '700' },
-  epSub: { color: PRISM_COLORS.textMuted, fontSize: 11 },
+  epNumText: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 15,
+    fontWeight: '600',
+    width: 24,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  epTitle: {
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  epSub: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+  },
   epTrack: {
     height: 3,
     borderRadius: 2,
-    backgroundColor: PRISM_COLORS.bentoElevated,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     overflow: 'hidden',
+    marginTop: 2,
   },
-  epFill: { height: '100%', backgroundColor: PRISM_COLORS.titanium },
+  epFill: {
+    height: '100%',
+    backgroundColor: '#FFFFFF',
+  },
 });

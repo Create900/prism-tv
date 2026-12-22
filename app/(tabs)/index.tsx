@@ -8,7 +8,6 @@ import {
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,12 +19,12 @@ import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
 import { getCategoriesByKind, getStreamsPage } from '@/db/database';
 import { fetchXtreamShortEpg } from '@/providers/xtreamAdapter';
-import { BENTO_CARD_STYLE, PRISM_COLORS } from '@/theme/prismTheme';
+import { PRISM_COLORS } from '@/theme/prismTheme';
 import { Category, ShortEpgInfo, StreamItem } from '@/types/iptv';
 
 const PAGE_SIZE = 100;
 
-function extractQualityBadge(name: string): string | null {
+function extractQualityLabel(name: string): string | null {
   if (/\b(4k|uhd|2160p)\b/i.test(name)) return '4K';
   if (/\b(fhd|1080p)\b/i.test(name)) return 'FHD';
   if (/\b(hd|720p)\b/i.test(name)) return 'HD';
@@ -33,12 +32,12 @@ function extractQualityBadge(name: string): string | null {
 }
 
 function getRemainingLabel(progress?: number): string {
-  if (!progress || progress <= 0) return 'Canlı Akış';
+  if (!progress || progress <= 0) return 'Canlı';
   const remMin = Math.max(2, Math.round((1 - Math.min(0.98, progress)) * 60));
-  return `${remMin} dk kaldı`;
+  return `${remMin} dk`;
 }
 
-interface BentoChannelCardProps {
+interface ChannelRowProps {
   item: StreamItem;
   isFav: boolean;
   epg?: ShortEpgInfo;
@@ -47,22 +46,22 @@ interface BentoChannelCardProps {
   onToggleFavorite: (id: string) => void;
 }
 
-const BentoChannelCard = React.memo(function BentoChannelCard({
+const ChannelRow = React.memo(function ChannelRow({
   item,
   isFav,
   epg,
   viewMode,
   onPress,
   onToggleFavorite,
-}: BentoChannelCardProps) {
+}: ChannelRowProps) {
   const abbr = item.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'TV';
-  const quality = extractQualityBadge(item.name) || item.specs?.[0] || 'HD';
-  const epgTitle = epg?.nowTitle || item.epgNow || 'Canlı Yayın Akışı';
+  const quality = extractQualityLabel(item.name) || item.specs?.[0] || null;
+  const epgTitle = epg?.nowTitle || item.epgNow || 'Canlı yayın';
   const progress = epg?.progress ?? item.epgProgress ?? 0.45;
 
   if (viewMode === 'grid') {
     return (
-      <PrismPressable style={styles.gridBentoCard} onPress={() => onPress(item)}>
+      <PrismPressable style={styles.gridTile} onPress={() => onPress(item)}>
         <View style={styles.gridTop}>
           <View style={styles.gridLogoBox}>
             {item.logoUrl ? (
@@ -72,34 +71,27 @@ const BentoChannelCard = React.memo(function BentoChannelCard({
             )}
           </View>
           <PrismPressable
-            style={styles.quickStarBtn}
+            style={styles.starBtn}
             onPress={() => onToggleFavorite(item.id)}
             accessibilityLabel={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
           >
             <Ionicons
               name={isFav ? 'star' : 'star-outline'}
-              size={15}
-              color={isFav ? PRISM_COLORS.titanium : PRISM_COLORS.textMuted}
+              size={16}
+              color={isFav ? '#FFFFFF' : PRISM_COLORS.textMuted}
             />
           </PrismPressable>
         </View>
 
-        <View style={styles.badgeRow}>
-          <View style={styles.liveChip}>
-            <View style={styles.liveDot} />
-            <Text style={styles.liveChipText}>CANLI</Text>
-          </View>
-          <View style={styles.specChip}>
-            <Text style={styles.specChipText}>{quality}</Text>
-          </View>
+        <View style={styles.gridMeta}>
+          <Text style={styles.gridTitle} numberOfLines={1}>
+            {item.name}
+          </Text>
+          <Text style={styles.gridSub} numberOfLines={1}>
+            {epgTitle}
+          </Text>
         </View>
 
-        <Text style={styles.gridTitle} numberOfLines={1}>
-          {item.name}
-        </Text>
-        <Text style={styles.gridSub} numberOfLines={1}>
-          {epgTitle}
-        </Text>
         <View style={styles.epgTrack}>
           <View style={[styles.epgFill, { width: `${Math.round(progress * 100)}%` }]} />
         </View>
@@ -108,8 +100,7 @@ const BentoChannelCard = React.memo(function BentoChannelCard({
   }
 
   return (
-    <PrismPressable style={styles.listBentoCard} onPress={() => onPress(item)}>
-      {/* Left Logo Showcase */}
+    <PrismPressable style={styles.listRow} onPress={() => onPress(item)}>
       <View style={styles.listLogoBox}>
         {item.logoUrl ? (
           <Image source={{ uri: item.logoUrl }} style={styles.logoImg} contentFit="cover" />
@@ -118,15 +109,12 @@ const BentoChannelCard = React.memo(function BentoChannelCard({
         )}
       </View>
 
-      {/* Center Live Program + Remaining Minute Bar */}
       <View style={styles.listCenter}>
         <View style={styles.listTitleRow}>
           <Text style={styles.listTitle} numberOfLines={1}>
             {item.name}
           </Text>
-          <View style={styles.specChip}>
-            <Text style={styles.specChipText}>{quality}</Text>
-          </View>
+          {quality ? <Text style={styles.qualityText}>{quality}</Text> : null}
         </View>
         <Text style={styles.listEpgNow} numberOfLines={1}>
           {epgTitle}
@@ -139,23 +127,17 @@ const BentoChannelCard = React.memo(function BentoChannelCard({
         </View>
       </View>
 
-      {/* Right Quick Actions */}
-      <View style={styles.listActions}>
-        <PrismPressable
-          style={styles.quickStarBtn}
-          onPress={() => onToggleFavorite(item.id)}
-          accessibilityLabel={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
-        >
-          <Ionicons
-            name={isFav ? 'star' : 'star-outline'}
-            size={16}
-            color={isFav ? PRISM_COLORS.titanium : PRISM_COLORS.textMuted}
-          />
-        </PrismPressable>
-        <View style={styles.quickPlayBtn}>
-          <Ionicons name="play" size={14} color="#000000" />
-        </View>
-      </View>
+      <PrismPressable
+        style={styles.starBtn}
+        onPress={() => onToggleFavorite(item.id)}
+        accessibilityLabel={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
+      >
+        <Ionicons
+          name={isFav ? 'star' : 'star-outline'}
+          size={17}
+          color={isFav ? '#FFFFFF' : PRISM_COLORS.textMuted}
+        />
+      </PrismPressable>
     </PrismPressable>
   );
 });
@@ -322,21 +304,20 @@ export default function LiveTvScreen() {
   const activeCategoryLabel =
     selectedCat === 'favs'
       ? 'Favoriler'
-      : selectedCatObj?.name ?? 'Tüm Kanallar';
+      : selectedCatObj?.name ?? 'Tüm kanallar';
 
   const heroEpg = heroChannel ? epgMap[heroChannel.id] : undefined;
   const heroProgress = heroEpg?.progress ?? heroChannel?.epgProgress ?? 0.58;
 
   const listHeader = (
     <View style={styles.headerBlock}>
-      {/* Top Bar */}
-      <View style={[styles.topBar, { paddingTop: insets.top + 10 }]}>
+      <View style={[styles.topBar, { paddingTop: insets.top + 12 }]}>
         <PrismPressable style={styles.profilePill} onPress={() => router.push('/settings')}>
           <View style={styles.profileDot} />
           <Text style={styles.profileName} numberOfLines={1}>
             {activeProfile?.name || 'PrismTV'}
           </Text>
-          <Ionicons name="chevron-down" size={14} color={PRISM_COLORS.titanium} />
+          <Ionicons name="chevron-down" size={14} color={PRISM_COLORS.textMuted} />
         </PrismPressable>
 
         <View style={styles.topRight}>
@@ -348,7 +329,7 @@ export default function LiveTvScreen() {
             <Ionicons
               name={viewMode === 'list' ? 'grid-outline' : 'list-outline'}
               size={18}
-              color={PRISM_COLORS.textPrimary}
+              color="#FFFFFF"
             />
           </PrismPressable>
           <PrismPressable
@@ -356,32 +337,27 @@ export default function LiveTvScreen() {
             onPress={() => router.push('/settings')}
             accessibilityLabel="Ayarlar"
           >
-            <Ionicons name="settings-outline" size={18} color={PRISM_COLORS.textPrimary} />
+            <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
           </PrismPressable>
         </View>
       </View>
 
-      {/* Live Stage Hero Sahnesi */}
+      <Text style={styles.pageTitle}>Canlı TV</Text>
+
       {heroChannel ? (
-        <View style={styles.heroStage}>
-          <LinearGradient
-            colors={['rgba(212, 175, 122, 0.14)', 'rgba(13, 14, 18, 0.96)']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
+        <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
-            <View style={styles.liveStageBadge}>
+            <View style={styles.liveIndicator}>
               <View style={styles.liveDot} />
-              <Text style={styles.liveStageBadgeText}>CANLI SAHNE</Text>
+              <Text style={styles.liveText}>Şimdi yayında</Text>
             </View>
             <Text style={styles.heroSpecs}>
-              {(heroChannel.specs && heroChannel.specs.join(' · ')) || '4K · 50FPS'}
+              {(heroChannel.specs && heroChannel.specs.join(' · ')) || '4K · 50 FPS'}
             </Text>
           </View>
 
           <View style={styles.heroMainRow}>
-            <View style={styles.heroLogoShowcase}>
+            <View style={styles.heroLogoBox}>
               {heroChannel.logoUrl ? (
                 <Image
                   source={{ uri: heroChannel.logoUrl }}
@@ -399,15 +375,14 @@ export default function LiveTvScreen() {
                 {heroChannel.name}
               </Text>
               <Text style={styles.heroProgramNow} numberOfLines={1}>
-                {heroEpg?.nowTitle || heroChannel.epgNow || 'Canlı Yayın Akışı'}
+                {heroEpg?.nowTitle || heroChannel.epgNow || 'Canlı yayın'}
               </Text>
               <Text style={styles.heroProgramNext} numberOfLines={1}>
-                Sonraki: {heroEpg?.nextTitle || heroChannel.epgNext || 'Sürekli Yayın'}
+                Sonraki: {heroEpg?.nextTitle || heroChannel.epgNext || 'Sürekli akış'}
               </Text>
             </View>
           </View>
 
-          {/* Live EPG Timeline Bar */}
           <View style={styles.heroEpgBarWrap}>
             <View style={styles.heroEpgTrack}>
               <View
@@ -417,30 +392,27 @@ export default function LiveTvScreen() {
             <Text style={styles.heroEpgPct}>%{Math.round(heroProgress * 100)}</Text>
           </View>
 
-          {/* Hero CTAs */}
           <View style={styles.heroActions}>
             <PrismPressable
               style={styles.heroPrimaryBtn}
               onPress={() => handleOpenChannel(heroChannel)}
             >
               <Ionicons name="play" size={16} color="#000000" />
-              <Text style={styles.heroPrimaryBtnText}>Yayını Aç</Text>
+              <Text style={styles.heroPrimaryBtnText}>İzle</Text>
             </PrismPressable>
 
             <PrismPressable style={styles.heroSecondaryBtn} onPress={handleOpenMultiview}>
-              <Ionicons name="apps-outline" size={16} color={PRISM_COLORS.titanium} />
-              <Text style={styles.heroSecondaryBtnText}>4'lü Ekran</Text>
+              <Ionicons name="apps-outline" size={16} color="#FFFFFF" />
+              <Text style={styles.heroSecondaryBtnText}>4'lü ekran</Text>
             </PrismPressable>
           </View>
         </View>
       ) : null}
 
-      {/* Category Drawer Trigger Bar */}
       <View style={styles.drawerBar}>
         <PrismPressable style={styles.categoryTrigger} onPress={() => setDrawerOpen(true)}>
-          <Ionicons name="layers-outline" size={16} color={PRISM_COLORS.titanium} />
           <Text style={styles.categoryTriggerLabel}>{activeCategoryLabel}</Text>
-          <Ionicons name="chevron-up-outline" size={14} color={PRISM_COLORS.textMuted} />
+          <Ionicons name="chevron-down" size={14} color={PRISM_COLORS.textMuted} />
         </PrismPressable>
 
         <Text style={styles.channelCount}>{channels.length} kanal</Text>
@@ -456,13 +428,13 @@ export default function LiveTvScreen() {
         <View style={styles.flex}>
           {listHeader}
           <View style={styles.lockedCard}>
-            <Ionicons name="lock-closed" size={32} color={PRISM_COLORS.titanium} />
-            <Text style={styles.lockedTitle}>{selectedCatObj.name} Kilitli</Text>
+            <Ionicons name="lock-closed-outline" size={28} color={PRISM_COLORS.textSecondary} />
+            <Text style={styles.lockedTitle}>{selectedCatObj.name} kilitli</Text>
             <PrismPressable
               style={styles.heroPrimaryBtn}
               onPress={() => handleUnlock(selectedCatObj.id)}
             >
-              <Text style={styles.heroPrimaryBtnText}>Face ID ile Aç</Text>
+              <Text style={styles.heroPrimaryBtnText}>Face ID ile aç</Text>
             </PrismPressable>
           </View>
         </View>
@@ -470,7 +442,7 @@ export default function LiveTvScreen() {
         <View style={styles.flex}>
           {listHeader}
           <View style={styles.centerBox}>
-            <ActivityIndicator color={PRISM_COLORS.titanium} size="large" />
+            <ActivityIndicator color="#FFFFFF" size="large" />
           </View>
         </View>
       ) : (
@@ -481,7 +453,7 @@ export default function LiveTvScreen() {
           keyExtractor={(item) => item.id}
           ListHeaderComponent={listHeader}
           renderItem={({ item }) => (
-            <BentoChannelCard
+            <ChannelRow
               item={item}
               isFav={favorites.includes(item.id)}
               epg={epgMap[item.id]}
@@ -491,8 +463,8 @@ export default function LiveTvScreen() {
             />
           )}
           contentContainerStyle={{
-            paddingHorizontal: 14,
-            paddingBottom: (nowPlaying ? 170 : 108) + insets.bottom,
+            paddingHorizontal: 16,
+            paddingBottom: (nowPlaying ? 168 : 104) + insets.bottom,
           }}
           onEndReached={() => {
             if (!loadingMore && hasMore) loadPage(false);
@@ -500,7 +472,7 @@ export default function LiveTvScreen() {
           onEndReachedThreshold={0.4}
           ListFooterComponent={
             loadingMore ? (
-              <ActivityIndicator color={PRISM_COLORS.titanium} style={{ marginVertical: 16 }} />
+              <ActivityIndicator color="#FFFFFF" style={{ marginVertical: 16 }} />
             ) : null
           }
         />
@@ -508,7 +480,7 @@ export default function LiveTvScreen() {
 
       <BentoBottomSheet
         visible={drawerOpen}
-        title="Canlı TV Kategorileri"
+        title="Canlı TV kategorileri"
         categories={cats}
         selectedId={selectedCat === 'all' ? null : selectedCat}
         favoritesOnly={selectedCat === 'favs'}
@@ -526,7 +498,7 @@ export default function LiveTvScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: PRISM_COLORS.oledBlack },
   flex: { flex: 1 },
-  headerBlock: { gap: 14, marginBottom: 10 },
+  headerBlock: { gap: 16, marginBottom: 8 },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -536,58 +508,53 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    height: 40,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    height: 36,
     maxWidth: '64%',
   },
   profileDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     backgroundColor: PRISM_COLORS.emeraldOk,
   },
   profileName: {
     color: PRISM_COLORS.textPrimary,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '500',
   },
   topRight: { flexDirection: 'row', gap: 8 },
   iconPill: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroStage: {
-    ...BENTO_CARD_STYLE,
-    borderColor: PRISM_COLORS.titaniumBorder,
+  pageTitle: {
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 32,
+    fontWeight: '600',
+    letterSpacing: -0.5,
+  },
+  heroCard: {
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderRadius: 16,
     padding: 16,
-    overflow: 'hidden',
-    gap: 14,
+    gap: 12,
   },
   heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  liveStageBadge: {
+  liveIndicator: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(239, 68, 68, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.35)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
   },
   liveDot: {
     width: 6,
@@ -595,50 +562,46 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: PRISM_COLORS.liveRed,
   },
-  liveStageBadgeText: {
-    color: '#FCA5A5',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+  liveText: {
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '500',
   },
   heroSpecs: {
-    color: PRISM_COLORS.titanium,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
+    color: PRISM_COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '400',
+    fontVariant: ['tabular-nums'],
   },
   heroMainRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
   },
-  heroLogoShowcase: {
-    width: 72,
-    height: 72,
-    borderRadius: 18,
+  heroLogoBox: {
+    width: 60,
+    height: 60,
+    borderRadius: 12,
     backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.titaniumBorder,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroLogoAbbr: {
-    color: PRISM_COLORS.titanium,
-    fontSize: 20,
-    fontWeight: '800',
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 16,
+    fontWeight: '600',
   },
-  heroMeta: { flex: 1, gap: 3 },
+  heroMeta: { flex: 1, gap: 2 },
   heroChannelName: {
     color: PRISM_COLORS.textPrimary,
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: -0.3,
+    fontSize: 18,
+    fontWeight: '600',
   },
   heroProgramNow: {
     color: PRISM_COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '400',
   },
   heroProgramNext: {
     color: PRISM_COLORS.textMuted,
@@ -651,123 +614,128 @@ const styles = StyleSheet.create({
   },
   heroEpgTrack: {
     flex: 1,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     overflow: 'hidden',
   },
   heroEpgFill: {
     height: '100%',
-    backgroundColor: PRISM_COLORS.titanium,
-    borderRadius: 3,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 2,
   },
   heroEpgPct: {
-    color: PRISM_COLORS.titanium,
-    fontSize: 11,
-    fontWeight: '700',
+    color: PRISM_COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '400',
+    fontVariant: ['tabular-nums'],
   },
   heroActions: {
     flexDirection: 'row',
     gap: 10,
+    marginTop: 2,
   },
   heroPrimaryBtn: {
     flex: 1,
     height: 44,
-    borderRadius: 14,
-    backgroundColor: PRISM_COLORS.titanium,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 6,
   },
   heroPrimaryBtnText: {
     color: '#000000',
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '600',
   },
   heroSecondaryBtn: {
     flex: 1,
     height: 44,
-    borderRadius: 14,
-    backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorderStrong,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 6,
   },
   heroSecondaryBtnText: {
-    color: PRISM_COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '500',
   },
   drawerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginTop: 4,
   },
   categoryTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.titaniumBorder,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    height: 40,
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 36,
   },
   categoryTriggerLabel: {
     color: PRISM_COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '500',
   },
   channelCount: {
     color: PRISM_COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '400',
+    fontVariant: ['tabular-nums'],
   },
-  listBentoCard: {
-    ...BENTO_CARD_STYLE,
+  listRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    marginBottom: 10,
+    paddingVertical: 12,
     gap: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: PRISM_COLORS.bentoBorder,
   },
   listLogoBox: {
-    width: 54,
-    height: 54,
-    borderRadius: 14,
+    width: 48,
+    height: 48,
+    borderRadius: 10,
     backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
   logoImg: { width: '100%', height: '100%' },
   logoAbbr: {
-    color: PRISM_COLORS.titanium,
-    fontSize: 14,
-    fontWeight: '800',
+    color: PRISM_COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
   },
-  listCenter: { flex: 1, gap: 4 },
+  listCenter: { flex: 1, gap: 3 },
   listTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
   },
   listTitle: {
     color: PRISM_COLORS.textPrimary,
     fontSize: 15,
-    fontWeight: '700',
-    flexShrink: 1,
+    fontWeight: '500',
+    flex: 1,
+  },
+  qualityText: {
+    color: PRISM_COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '400',
   },
   listEpgNow: {
     color: PRISM_COLORS.textSecondary,
-    fontSize: 12,
+    fontSize: 13,
+    fontWeight: '400',
   },
   epgMetaRow: {
     flexDirection: 'row',
@@ -777,54 +745,40 @@ const styles = StyleSheet.create({
   },
   epgTrackFlex: {
     flex: 1,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     overflow: 'hidden',
   },
   epgTrack: {
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     overflow: 'hidden',
-    marginTop: 4,
   },
   epgFill: {
     height: '100%',
-    backgroundColor: PRISM_COLORS.titanium,
+    backgroundColor: 'rgba(255, 255, 255, 0.72)',
   },
   epgRemText: {
     color: PRISM_COLORS.textMuted,
-    fontSize: 10,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '400',
+    fontVariant: ['tabular-nums'],
   },
-  listActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  quickStarBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    backgroundColor: PRISM_COLORS.bentoElevated,
+  starBtn: {
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quickPlayBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    backgroundColor: PRISM_COLORS.titanium,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gridBentoCard: {
-    ...BENTO_CARD_STYLE,
+  gridTile: {
     flex: 1,
-    margin: 5,
+    margin: 6,
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderRadius: 14,
     padding: 12,
-    gap: 8,
+    gap: 10,
   },
   gridTop: {
     flexDirection: 'row',
@@ -832,62 +786,38 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   gridLogoBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+    width: 44,
+    height: 44,
+    borderRadius: 10,
     backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeRow: { flexDirection: 'row', gap: 6 },
-  liveChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(239, 68, 68, 0.14)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  liveChipText: {
-    color: '#FCA5A5',
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  specChip: {
-    backgroundColor: PRISM_COLORS.titaniumMuted,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  specChipText: {
-    color: PRISM_COLORS.titaniumBright,
-    fontSize: 10,
-    fontWeight: '800',
+  gridMeta: {
+    gap: 2,
   },
   gridTitle: {
     color: PRISM_COLORS.textPrimary,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '500',
   },
   gridSub: {
     color: PRISM_COLORS.textMuted,
-    fontSize: 11,
+    fontSize: 12,
   },
   lockedCard: {
-    ...BENTO_CARD_STYLE,
-    margin: 20,
+    backgroundColor: PRISM_COLORS.bentoBase,
+    borderRadius: 16,
+    margin: 16,
     padding: 24,
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
   },
   lockedTitle: {
     color: PRISM_COLORS.textPrimary,
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: 16,
+    fontWeight: '500',
   },
   centerBox: {
     flex: 1,

@@ -16,13 +16,13 @@ import { PrismPressable } from '@/components/PrismPressable';
 import { SpatialBackdrop } from '@/components/SpatialBackdrop';
 import { usePrismStore } from '@/store/usePrismStore';
 import { searchStreamsFTS } from '@/db/database';
-import { BENTO_CARD_STYLE, PRISM_COLORS } from '@/theme/prismTheme';
+import { PRISM_COLORS } from '@/theme/prismTheme';
 import { StreamItem } from '@/types/iptv';
 
 const KIND_LABELS: Record<StreamItem['kind'], string> = {
-  live: 'CANLI',
-  movie: 'FİLM',
-  series: 'DİZİ',
+  live: 'Canlı',
+  movie: 'Film',
+  series: 'Dizi',
 };
 
 export default function SearchScreen() {
@@ -61,26 +61,23 @@ export default function SearchScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={[styles.root, { paddingTop: Math.max(insets.top + 10, 18) }]}
+      style={[styles.root, { paddingTop: Math.max(insets.top + 12, 18) }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <SpatialBackdrop />
 
       <View style={styles.header}>
-        <View>
-          <Text style={styles.kicker}>HIZLI KEŞİF</Text>
-          <Text style={styles.title}>Arama</Text>
-        </View>
+        <Text style={styles.title}>Arama</Text>
         <PrismPressable style={styles.closeOrb} onPress={() => router.back()}>
-          <Ionicons name="close" size={20} color="#FFFFFF" />
+          <Ionicons name="close" size={18} color="#FFFFFF" />
         </PrismPressable>
       </View>
 
       <View style={styles.searchBar}>
-        <Ionicons name="search" size={18} color={PRISM_COLORS.titanium} />
+        <Ionicons name="search" size={18} color={PRISM_COLORS.textMuted} />
         <TextInput
           style={styles.input}
-          placeholder="Kanal, film veya dizi ara..."
+          placeholder="Ara"
           placeholderTextColor={PRISM_COLORS.textMuted}
           value={query}
           onChangeText={setQuery}
@@ -88,7 +85,7 @@ export default function SearchScreen() {
           autoCorrect={false}
         />
         {loading ? (
-          <ActivityIndicator size="small" color={PRISM_COLORS.titanium} />
+          <ActivityIndicator size="small" color="#FFFFFF" />
         ) : query.length > 0 ? (
           <PrismPressable onPress={() => setQuery('')}>
             <Ionicons name="close-circle" size={18} color={PRISM_COLORS.textMuted} />
@@ -98,20 +95,20 @@ export default function SearchScreen() {
 
       {query.trim().length === 0 ? (
         <View style={styles.hintCard}>
-          <Ionicons name="sparkles-outline" size={26} color={PRISM_COLORS.titanium} />
-          <Text style={styles.hintTitle}>Tüm Katalogda Anlık Arama</Text>
+          <Ionicons name="search" size={24} color={PRISM_COLORS.textMuted} />
+          <Text style={styles.hintTitle}>Katalogda ara</Text>
           <Text style={styles.hintSub}>
-            Canlı kanallar, 4K filmler ve diziler arasında saniyeler içinde arama yapın.
+            Canlı kanallar, filmler ve diziler arasında arama yapın.
           </Text>
         </View>
       ) : (
         <FlashList
           data={results}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: insets.bottom + 24 }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24 }}
           renderItem={({ item }) => (
             <PrismPressable
-              style={styles.resultCard}
+              style={styles.resultRow}
               onPress={() => {
                 if (item.kind === 'live') {
                   setNowPlaying(item);
@@ -121,18 +118,15 @@ export default function SearchScreen() {
                 }
               }}
             >
-              <View style={styles.kindBadge}>
-                <Text style={styles.kindText}>{KIND_LABELS[item.kind]}</Text>
-              </View>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={styles.resultTitle} numberOfLines={1}>
                   {item.name}
                 </Text>
                 <Text style={styles.resultSub} numberOfLines={1}>
-                  {item.epgNow || item.genre || item.year || 'Medya'}
+                  {KIND_LABELS[item.kind]} · {item.epgNow || item.genre || item.year || 'Medya'}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={PRISM_COLORS.titanium} />
+              <Ionicons name="chevron-forward" size={16} color={PRISM_COLORS.textMuted} />
             </PrismPressable>
           )}
         />
@@ -147,69 +141,56 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     marginBottom: 14,
   },
-  kicker: {
-    color: PRISM_COLORS.titanium,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.1,
+  title: {
+    color: PRISM_COLORS.textPrimary,
+    fontSize: 32,
+    fontWeight: '600',
+    letterSpacing: -0.5,
   },
-  title: { color: PRISM_COLORS.textPrimary, fontSize: 26, fontWeight: '800' },
   closeOrb: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: PRISM_COLORS.bentoBase,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   searchBar: {
-    ...BENTO_CARD_STYLE,
-    borderColor: PRISM_COLORS.titaniumBorder,
-    marginHorizontal: 14,
-    marginBottom: 14,
+    backgroundColor: PRISM_COLORS.bentoElevated,
+    borderRadius: 12,
+    marginHorizontal: 16,
+    marginBottom: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    height: 50,
-    gap: 10,
+    paddingHorizontal: 12,
+    height: 44,
+    gap: 8,
   },
   input: {
     flex: 1,
     color: PRISM_COLORS.textPrimary,
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '400',
   },
   hintCard: {
-    ...BENTO_CARD_STYLE,
-    marginHorizontal: 14,
-    padding: 26,
+    marginHorizontal: 16,
+    paddingVertical: 40,
     alignItems: 'center',
     gap: 8,
   },
-  hintTitle: { color: PRISM_COLORS.textPrimary, fontSize: 16, fontWeight: '700' },
+  hintTitle: { color: PRISM_COLORS.textPrimary, fontSize: 16, fontWeight: '500' },
   hintSub: { color: PRISM_COLORS.textMuted, fontSize: 13, textAlign: 'center', lineHeight: 18 },
-  resultCard: {
-    ...BENTO_CARD_STYLE,
+  resultRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    marginBottom: 8,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: PRISM_COLORS.bentoBorder,
     gap: 12,
   },
-  kindBadge: {
-    backgroundColor: PRISM_COLORS.titaniumMuted,
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.titaniumBorder,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  kindText: { color: PRISM_COLORS.titaniumBright, fontSize: 10, fontWeight: '800' },
-  resultTitle: { color: PRISM_COLORS.textPrimary, fontSize: 14, fontWeight: '700' },
-  resultSub: { color: PRISM_COLORS.textMuted, fontSize: 12 },
+  resultTitle: { color: PRISM_COLORS.textPrimary, fontSize: 15, fontWeight: '500' },
+  resultSub: { color: PRISM_COLORS.textMuted, fontSize: 13 },
 });

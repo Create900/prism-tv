@@ -27,11 +27,6 @@ function checkGlassAvailable(): boolean {
   }
 }
 
-/**
- * Obsidian Bento & Titanium Glass Surface:
- * Preserves native iOS 26 GlassView / BlurView while enforcing Obsidian Bento
- * surfaces (#0D0E12 / #16181F) and crisp hairline borders across iOS & Web.
- */
 export function LiquidGlassSurface({
   style,
   children,
@@ -61,7 +56,7 @@ export function LiquidGlassSurface({
     return (
       <GlassView
         key={resolvedInteractive ? 'i' : 's'}
-        style={[styles.clip, styles.bentoRim, style]}
+        style={[styles.clip, styles.rim, style]}
         glassEffectStyle={variant}
         isInteractive={resolvedInteractive}
         tintColor={tintColor}
@@ -74,12 +69,12 @@ export function LiquidGlassSurface({
   if (Platform.OS === 'ios') {
     return (
       <BlurView
-        intensity={55}
+        intensity={60}
         tint="systemChromeMaterialDark"
         style={[
           styles.clip,
-          styles.bentoRim,
-          { backgroundColor: 'rgba(13, 14, 18, 0.84)' },
+          styles.rim,
+          { backgroundColor: 'rgba(28, 28, 30, 0.78)' },
           style,
         ]}
       >
@@ -92,7 +87,7 @@ export function LiquidGlassSurface({
     <View
       style={[
         styles.clip,
-        styles.webBentoSurface,
+        styles.webSurface,
         style,
         tintColor ? { backgroundColor: tintColor } : undefined,
       ]}
@@ -121,19 +116,19 @@ const styles = StyleSheet.create({
   clip: {
     overflow: 'hidden',
   },
-  bentoRim: {
-    borderWidth: 1,
+  rim: {
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: PRISM_COLORS.bentoBorder,
   },
-  webBentoSurface: {
-    backgroundColor: 'rgba(13, 14, 18, 0.92)',
-    borderWidth: 1,
+  webSurface: {
+    backgroundColor: 'rgba(28, 28, 30, 0.88)',
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: PRISM_COLORS.bentoBorderStrong,
   },
   opaqueFallback: {
     overflow: 'hidden',
     backgroundColor: PRISM_COLORS.bentoElevated,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: PRISM_COLORS.bentoBorder,
   },
 });

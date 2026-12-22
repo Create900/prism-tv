@@ -36,7 +36,6 @@ export function SpatialSplitDock() {
 
   return (
     <View style={[styles.dockHost, { bottom: bottomOffset }]} pointerEvents="box-none">
-      {/* Dynamic Mini-Player */}
       {nowPlaying ? (
         <LiquidGlassSurface style={styles.miniPlayer} interactive>
           <View style={styles.miniRow}>
@@ -56,16 +55,13 @@ export function SpatialSplitDock() {
                 />
               ) : (
                 <View style={[styles.miniThumb, styles.miniThumbPlaceholder]}>
-                  <Ionicons name="play" size={16} color={PRISM_COLORS.titanium} />
+                  <Ionicons name="play" size={14} color={PRISM_COLORS.textSecondary} />
                 </View>
               )}
               <View style={styles.miniMeta}>
-                <View style={styles.miniTitleRow}>
-                  <View style={styles.liveDot} />
-                  <Text style={styles.miniTitle} numberOfLines={1}>
-                    {nowPlaying.name}
-                  </Text>
-                </View>
+                <Text style={styles.miniTitle} numberOfLines={1}>
+                  {nowPlaying.name}
+                </Text>
                 <Text style={styles.miniSub} numberOfLines={1}>
                   {activeEngine} · {nowPlaying.epgNow || nowPlaying.genre || 'Oynatılıyor'}
                 </Text>
@@ -94,11 +90,9 @@ export function SpatialSplitDock() {
               <Ionicons name="close" size={16} color={PRISM_COLORS.textSecondary} />
             </PrismPressable>
           </View>
-          <View style={styles.miniTitaniumLine} pointerEvents="none" />
         </LiquidGlassSurface>
       ) : null}
 
-      {/* Expanding Pill Dock + Floating Search Orb */}
       <LiquidGlassContainer spacing={10} style={styles.splitRow}>
         <LiquidGlassSurface style={styles.dockCapsule} interactive>
           <View style={styles.tabsRow}>
@@ -136,11 +130,11 @@ export function SpatialSplitDock() {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
             router.push('/search');
           }}
-          accessibilityLabel="Hızlı Arama"
+          accessibilityLabel="Ara"
         >
           <LiquidGlassSurface style={styles.searchOrb} interactive>
             <View style={styles.searchOrbInner}>
-              <Ionicons name="search" size={20} color={PRISM_COLORS.titanium} />
+              <Ionicons name="search" size={20} color="#FFFFFF" />
             </View>
           </LiquidGlassSurface>
         </PrismPressable>
@@ -152,22 +146,21 @@ export function SpatialSplitDock() {
 const styles = StyleSheet.create({
   dockHost: {
     position: 'absolute',
-    left: 14,
-    right: 14,
-    gap: 10,
+    left: 16,
+    right: 16,
+    gap: 8,
     zIndex: 40,
   },
   miniPlayer: {
-    height: 60,
-    borderRadius: 20,
+    height: 56,
+    borderRadius: 16,
     justifyContent: 'center',
-    borderColor: PRISM_COLORS.titaniumBorder,
   },
   miniRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
-    gap: 8,
+    gap: 10,
   },
   miniMain: {
     flex: 1,
@@ -176,48 +169,34 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   miniThumb: {
-    width: 48,
-    height: 36,
-    borderRadius: 10,
+    width: 44,
+    height: 34,
+    borderRadius: 8,
     backgroundColor: PRISM_COLORS.bentoElevated,
   },
   miniThumbPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: PRISM_COLORS.bentoBorder,
   },
   miniMeta: {
     flex: 1,
     gap: 2,
   },
-  miniTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: PRISM_COLORS.titanium,
-  },
   miniTitle: {
     color: PRISM_COLORS.textPrimary,
     fontSize: 13,
-    fontWeight: '700',
-    flex: 1,
+    fontWeight: '600',
   },
   miniSub: {
     color: PRISM_COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: '500',
+    fontSize: 12,
+    fontWeight: '400',
   },
   miniControlBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: PRISM_COLORS.titanium,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -225,19 +204,9 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: PRISM_COLORS.bentoElevated,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  miniTitaniumLine: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    bottom: 0,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: PRISM_COLORS.titanium,
-    opacity: 0.85,
   },
   splitRow: {
     flexDirection: 'row',
@@ -246,8 +215,8 @@ const styles = StyleSheet.create({
   },
   dockCapsule: {
     flex: 1,
-    height: 58,
-    borderRadius: 29,
+    height: 56,
+    borderRadius: 28,
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
@@ -269,26 +238,24 @@ const styles = StyleSheet.create({
   },
   tabPillActive: {
     flex: 1,
-    backgroundColor: PRISM_COLORS.titanium,
+    backgroundColor: '#FFFFFF',
     paddingHorizontal: 14,
   },
   tabLabelActive: {
     color: '#000000',
     fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: -0.2,
+    fontWeight: '600',
   },
   searchOrb: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    borderColor: PRISM_COLORS.titaniumBorder,
   },
   searchOrbInner: {
-    width: 58,
-    height: 58,
+    width: 56,
+    height: 56,
     alignItems: 'center',
     justifyContent: 'center',
   },
