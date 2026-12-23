@@ -417,6 +417,19 @@ export async function listProfiles(): Promise<Profile[]> {
 }
 
 export async function deleteProfileAndData(profileId: string): Promise<void> {
+  const removedStreamIds = new Set(
+    streamsState.filter((s) => s.profileId === profileId).map((s) => s.id)
+  );
+  const getRootId = (id: string) => {
+    const idx = id.indexOf('_ep_');
+    return idx > 0 ? id.slice(0, idx) : id;
+  };
+  favoritesState = favoritesState.filter((id) => !removedStreamIds.has(getRootId(id)));
+  progressState = progressState.filter((p) => !removedStreamIds.has(getRootId(p.streamId)));
+  downloadsState = downloadsState.filter((d) => !removedStreamIds.has(getRootId(d.streamId)));
+  for (const sid of removedStreamIds) {
+    delete tmdbCacheWeb[sid];
+  }
   profilesState = profilesState.filter((p) => p.id !== profileId);
   categoriesState = categoriesState.filter((c) => c.profileId !== profileId);
   streamsState = streamsState.filter((s) => s.profileId !== profileId);
@@ -487,16 +500,27 @@ export async function getStreamsPage(opts: {
   categoryId?: string | null;
   onlyFavorites?: boolean;
   unlockedIds?: Record<string, boolean>;
+  keywordFilter?: 'spor' | 'sinema';
   limit?: number;
   offset?: number;
 }): Promise<StreamItem[]> {
-  const { profileId, kind, categoryId, onlyFavorites, limit = 80, offset = 0 } = opts;
+  const { profileId, kind, categoryId, onlyFavorites, keywordFilter, limit = 80, offset = 0 } = opts;
   let items = streamsState.filter((s) => s.profileId === profileId && s.kind === kind);
   if (categoryId && categoryId !== 'all') {
     items = items.filter((s) => s.categoryId === categoryId);
   }
   if (onlyFavorites) {
     items = items.filter((s) => favoritesState.includes(s.id));
+  }
+  if (keywordFilter) {
+    const rx =
+      keywordFilter === 'spor'
+        ? /\b(spor|sport|bein|tivibu|nba|f1|euro|exxen|tabii)\b/i
+        : /\b(sinema|film|movie|cinema|dizi|fx|hbo|belgesel|tv1000)\b/i;
+    const catMap = new Map(categoriesState.map((c) => [c.id, c.name]));
+    items = items.filter(
+      (s) => rx.test(s.name) || rx.test(catMap.get(s.categoryId) || '') || rx.test(s.genre || '')
+    );
   }
   return items.slice(offset, offset + limit);
 }
@@ -568,15 +592,28 @@ export async function listCategoryFlagsForBackup(): Promise<{
 }
 
 export async function restoreBackupCollections(data: {
-  profiles: PrismBackupPayload['profiles'];
-  credentials: PrismBackupPayload['credentials'];
+  profiles?: PrismBackupPayload['profiles'];
+  credentials?: PrismBackupPayload['credentials'];
   hiddenCategoryIds: string[];
   lockedCategoryIds: string[];
   favorites: string[];
   watchProgress: WatchProgress[];
+  activeProfileId?: string;
+  preferences?: PrismBackupPayload['preferences'];
 }): Promise<void> {
   favoritesState = [...data.favorites];
   progressState = [...data.watchProgress];
+  if (data.preferences) {
+    if (
+      typeof data.preferences.networkCachingMs === 'number' &&
+      Number.isFinite(data.preferences.networkCachingMs)
+    ) {
+      prefsStore.networkCachingMs = String(data.preferences.networkCachingMs);
+    }
+    if (data.preferences.aspectRatioMode) {
+      prefsStore.aspectRatioMode = data.preferences.aspectRatioMode;
+    }
+  }
 }
 
 export async function getContinueWatchingStreams(opts: {
@@ -636,7 +673,12 @@ export async function updateXtreamLiveFormat(liveFormat: LiveStreamFormat): Prom
   prefsStore.liveFormat = liveFormat;
 }
 
-export async function findAlternativeQualityStreams(_stream: StreamItem): Promise<StreamItem[]> {
+export async function findAlternativeQualityStreams(
+  stream: StreamItem,
+  unlockedIds?: Record<string, boolean>
+): Promise<StreamItem[]> {
+  void stream;
+  void unlockedIds;
   return [];
 }
 

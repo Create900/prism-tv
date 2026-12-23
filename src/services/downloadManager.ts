@@ -226,7 +226,9 @@ function buildLocalUri(item: DownloadItem): { localUri: string; ext: string } {
   const extMatch = item.remoteUrl.match(/\.([a-z0-9]{2,5})(\?|$)/i);
   const ext = (extMatch?.[1] || 'mp4').toLowerCase();
   return {
-    localUri: item.localUri || `${DOWNLOAD_DIR}${safeName}.${ext}`,
+    localUri: item.localUri
+      ? resolveLocalDownloadUri(item.localUri)
+      : `${DOWNLOAD_DIR}${safeName}.${ext}`,
     ext,
   };
 }
@@ -715,12 +717,13 @@ export async function syncNativeBackgroundDownloads(
       listDownloads(),
     ]);
     const taskMap = new Map(tasks.map((t) => [t.id, t]));
+    const ackedIds: string[] = [];
 
     for (const d of dbDownloads) {
       const t = taskMap.get(d.id);
       if (t) {
         if (t.status === 'done') {
-          const finalUri = t.localUri || d.localUri;
+          const finalUri = resolveLocalDownloadUri(t.localUri || d.localUri);
           const sizeLabel = t.bytesWritten > 0 ? formatBytes(t.bytesWritten) : 'İndirildi';
           const ext = getExtFromUri(finalUri || d.remoteUrl);
           const subtitle = `${ext.toUpperCase()} · ${sizeLabel}`;
@@ -736,6 +739,7 @@ export async function syncNativeBackgroundDownloads(
           activeNativeIds.delete(d.id);
           activeNativeItems.delete(d.id);
           await upsertDownload(finished);
+          ackedIds.push(d.id);
           onUpdate?.(d.id, 1, 'done', {
             localUri: finalUri,
             sizeLabel,
@@ -747,6 +751,7 @@ export async function syncNativeBackgroundDownloads(
           activeNativeIds.delete(d.id);
           activeNativeItems.delete(d.id);
           await upsertDownload({ ...d, status: 'error', sizeLabel: errLabel });
+          ackedIds.push(d.id);
           onUpdate?.(d.id, d.progress, 'error', { sizeLabel: errLabel });
         } else if (t.status === 'downloading') {
           const sizeLabel =
@@ -757,7 +762,7 @@ export async function syncNativeBackgroundDownloads(
                 : d.sizeLabel || 'İndiriliyor';
           const updated: DownloadItem = {
             ...d,
-            localUri: t.localUri || d.localUri,
+            localUri: resolveLocalDownloadUri(t.localUri || d.localUri),
             status: 'downloading',
             progress: t.progress,
             sizeLabel,
@@ -775,6 +780,25 @@ export async function syncNativeBackgroundDownloads(
       } else if (d.status === 'downloading' && !activeNativeIds.has(d.id) && !activeTasks.has(d.id)) {
         await upsertDownload({ ...d, status: 'paused', sizeLabel: 'Duraklatıldı' });
         onUpdate?.(d.id, d.progress, 'paused', { sizeLabel: 'Duraklatıldı' });
+      }
+    }
+
+    if (ackedIds.length > 0) {
+      await PrismBgDownload.ackBackgroundDownloadEvents(ackedIds).catch(() => {});
+    }
+
+    if (activeNativeIds.size === 0 && activeTasks.size === 0) {
+      const queuedRows = dbDownloads.filter(
+        (d) =>
+          d.status === 'paused' &&
+          d.sizeLabel === 'Sırada' &&
+          !batchQueue.some((q) => q.id === d.id)
+      );
+      if (queuedRows.length > 0) {
+        batchQueue.push(...queuedRows);
+        if (onUpdate) {
+          void drainBatchQueue(onUpdate);
+        }
       }
     }
   } catch {

@@ -29,10 +29,16 @@ private struct PersistedTaskEvent: Codable {
 }
 
 public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-  public static let sessionIdentifier = "com.karab.prismtv.bgdownload"
+  public static let sessionIdentifier = "\(Bundle.main.bundleIdentifier ?? "com.karab.prismtv").bgdownload"
   private static let persistedEventsKey = "com.karab.prismtv.bgdownload.events"
 
   public static let shared = PrismBgDownloader()
+
+  private struct ResumeFallbackInfo {
+    let urlString: String
+    let destPath: String
+    let headers: [String: String]?
+  }
 
   private let lock = NSLock()
   private let delegateQueue: OperationQueue = {
@@ -48,6 +54,7 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
   private var lastProgressEmit: [String: TimeInterval] = [:]
   private var pauseRequestedIds: Set<String> = []
   private var cancelRequestedIds: Set<String> = []
+  private var resumeFallbackMap: [String: ResumeFallbackInfo] = [:]
 
   private override init() {
     super.init()
@@ -83,8 +90,8 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
   }
 
   private func encodeMeta(id: String, destPath: String) -> String? {
-    let normalized = Self.normalizePath(destPath)
-    let meta = BgTaskMeta(id: id, dest: normalized)
+    let relative = Self.toRelativeDest(destPath)
+    let meta = BgTaskMeta(id: id, dest: relative)
     guard let data = try? JSONEncoder().encode(meta) else { return nil }
     return String(data: data, encoding: .utf8)
   }
@@ -105,9 +112,29 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
     return pathOrUri
   }
 
-  private static func toFileUri(_ path: String) -> String {
-    if path.hasPrefix("file://") { return path }
-    return URL(fileURLWithPath: path).absoluteString
+  private static func toRelativeDest(_ pathOrUri: String) -> String {
+    let path = normalizePath(pathOrUri)
+    if let range = path.range(of: "/Documents/") {
+      return String(path[range.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+    if let range = path.range(of: "prism_downloads/") {
+      return String(path[range.lowerBound...])
+    }
+    return path
+  }
+
+  private static func resolveDestUrl(from storedDest: String) -> URL {
+    let docsUrl = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+      ?? URL(fileURLWithPath: NSTemporaryDirectory())
+    let rel = toRelativeDest(storedDest)
+    if !rel.hasPrefix("/") {
+      return docsUrl.appendingPathComponent(rel)
+    }
+    return URL(fileURLWithPath: rel)
+  }
+
+  private static func toFileUri(_ storedDest: String) -> String {
+    return resolveDestUrl(from: storedDest).absoluteString
   }
 
   private func savePersistedEvent(_ event: PersistedTaskEvent) {
@@ -131,12 +158,31 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
     }
   }
 
-  private func popAllPersistedEvents() -> [PersistedTaskEvent] {
+  private func peekAllPersistedEvents() -> [PersistedTaskEvent] {
     lock.lock()
     defer { lock.unlock() }
     let dict = loadPersistedEventsLocked()
-    UserDefaults.standard.removeObject(forKey: Self.persistedEventsKey)
     return Array(dict.values)
+  }
+
+  public func ackPersistedEvents(ids: [String]) {
+    guard !ids.isEmpty else { return }
+    lock.lock()
+    defer { lock.unlock() }
+    var dict = loadPersistedEventsLocked()
+    var changed = false
+    for id in ids {
+      if dict.removeValue(forKey: id) != nil {
+        changed = true
+      }
+    }
+    if changed {
+      if dict.isEmpty {
+        UserDefaults.standard.removeObject(forKey: Self.persistedEventsKey)
+      } else if let data = try? JSONEncoder().encode(dict) {
+        UserDefaults.standard.set(data, forKey: Self.persistedEventsKey)
+      }
+    }
   }
 
   private func loadPersistedEventsLocked() -> [String: PersistedTaskEvent] {
@@ -187,6 +233,9 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
     lock.unlock()
 
     if let b64 = resumeDataBase64, !b64.isEmpty, let resumeData = Data(base64Encoded: b64) {
+      lock.lock()
+      resumeFallbackMap[id] = ResumeFallbackInfo(urlString: urlString, destPath: destPath, headers: headers)
+      lock.unlock()
       let task = session.downloadTask(withResumeData: resumeData)
       task.taskDescription = encodeMeta(id: id, destPath: destPath)
       task.resume()
@@ -230,6 +279,7 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
       self.lock.lock()
       self.cancelRequestedIds.insert(id)
       self.pauseRequestedIds.remove(id)
+      self.resumeFallbackMap.removeValue(forKey: id)
       self.lock.unlock()
 
       for task in matching {
@@ -255,6 +305,7 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
         let expected = task.countOfBytesExpectedToReceive
         let progress = expected > 0 ? max(0.0, min(1.0, Double(written) / Double(expected))) : 0.0
         let status: String
+        var errMsg = ""
         switch task.state {
         case .running:
           status = "downloading"
@@ -263,7 +314,20 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
         case .canceling:
           status = "paused"
         case .completed:
-          status = "done"
+          let httpCode = (task.response as? HTTPURLResponse)?.statusCode ?? 200
+          let destFileUrl = Self.resolveDestUrl(from: meta.dest)
+          if let tErr = task.error {
+            status = "error"
+            errMsg = tErr.localizedDescription
+          } else if !(200...299).contains(httpCode) {
+            status = "error"
+            errMsg = "HTTP \(httpCode) Hatası"
+          } else if !FileManager.default.fileExists(atPath: destFileUrl.path) {
+            status = "error"
+            errMsg = "İndirilen dosya diskte bulunamadı."
+          } else {
+            status = "done"
+          }
         @unknown default:
           status = "downloading"
         }
@@ -274,11 +338,11 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
           "totalBytesExpected": expected,
           "progress": progress,
           "localUri": Self.toFileUri(meta.dest),
-          "error": ""
+          "error": errMsg
         ])
       }
 
-      let persisted = self.popAllPersistedEvents()
+      let persisted = self.peekAllPersistedEvents()
       for ev in persisted where !activeIds.contains(ev.id) {
         result.append([
           "id": ev.id,
@@ -356,7 +420,11 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
       return
     }
 
-    let destUrl = URL(fileURLWithPath: meta.dest)
+    lock.lock()
+    resumeFallbackMap.removeValue(forKey: meta.id)
+    lock.unlock()
+
+    let destUrl = Self.resolveDestUrl(from: meta.dest)
     let fileManager = FileManager.default
     do {
       try fileManager.createDirectory(at: destUrl.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -414,6 +482,7 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
     lock.lock()
     let wasPaused = pauseRequestedIds.remove(meta.id) != nil
     let wasCanceled = cancelRequestedIds.remove(meta.id) != nil
+    let fallbackInfo = resumeFallbackMap.removeValue(forKey: meta.id)
     lock.unlock()
 
     if wasPaused || wasCanceled {
@@ -422,6 +491,11 @@ public final class PrismBgDownloader: NSObject, URLSessionDownloadDelegate, @unc
 
     let nsError = error as NSError
     if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+      return
+    }
+
+    if let fb = fallbackInfo {
+      _ = startDownload(id: meta.id, urlString: fb.urlString, destPath: fb.destPath, headers: fb.headers)
       return
     }
 

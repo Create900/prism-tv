@@ -61,11 +61,13 @@ const toastStyles = StyleSheet.create({
 export default function RootLayout() {
   const isHydrated = usePrismStore((s) => s.isHydrated);
   const hydrate = usePrismStore((s) => s.hydrate);
+  const hydrationError = usePrismStore((s) => s.hydrationError);
+  const profilesCount = usePrismStore((s) => s.profiles.length);
   const activeProfileId = usePrismStore((s) => s.activeProfileId);
   const triggerBackgroundDeltaSync = usePrismStore((s) => s.triggerBackgroundDeltaSync);
   const uiAnimationMode = usePrismStore((s) => s.uiAnimationMode);
   const noAnim = uiAnimationMode === 'off';
-  const didScheduleDeltaRef = useRef(false);
+  const lastDeltaProfileRef = useRef<string | null>(null);
 
   useEffect(() => {
     syncDefaultOrientation();
@@ -85,9 +87,9 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (!isHydrated || !activeProfileId || didScheduleDeltaRef.current) return;
-    didScheduleDeltaRef.current = true;
+    if (!isHydrated || !activeProfileId || lastDeltaProfileRef.current === activeProfileId) return;
     const timer = setTimeout(() => {
+      lastDeltaProfileRef.current = activeProfileId;
       triggerBackgroundDeltaSync().catch(() => {});
     }, 1500);
     return () => clearTimeout(timer);
@@ -107,6 +109,35 @@ export default function RootLayout() {
             }}
           >
             <ActivityIndicator color="#FFFFFF" size="large" />
+          </View>
+        ) : hydrationError && profilesCount === 0 ? (
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: '#000000',
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingHorizontal: 32,
+              gap: 14,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '700', textAlign: 'center' }}>
+              Veritabanı yüklenemedi
+            </Text>
+            <Text style={{ color: 'rgba(255,255,255,0.65)', fontSize: 13, textAlign: 'center' }}>
+              {hydrationError}
+            </Text>
+            <Pressable
+              onPress={() => hydrate()}
+              style={{
+                paddingHorizontal: 20,
+                paddingVertical: 11,
+                borderRadius: 999,
+                backgroundColor: '#FFFFFF',
+              }}
+            >
+              <Text style={{ color: '#000000', fontSize: 14, fontWeight: '600' }}>Tekrar Dene</Text>
+            </Pressable>
           </View>
         ) : (
           <>
@@ -141,7 +172,7 @@ export default function RootLayout() {
                 }}
               />
               <Stack.Screen
-                name="search"
+                name="settings"
                 options={{
                   presentation: 'modal',
                   animation: noAnim ? 'none' : 'slide_from_bottom',

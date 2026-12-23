@@ -68,6 +68,11 @@ async function fetchJson(
   }
 }
 
+function isUnsupportedEndpointError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : '';
+  return /\bHTTP (400|404|501)\b/.test(msg);
+}
+
 function decodeMaybeBase64(input: unknown): string {
   const str = String(input || '').trim();
   if (!str) return '';
@@ -199,89 +204,97 @@ export async function syncXtreamProvider(
     });
   });
 
-  const vodCats = await fetchJson(api('get_vod_categories'), profile.userAgent, {
-    timeoutMs: 30_000,
-    signal,
-  });
-  (Array.isArray(vodCats) ? vodCats : []).forEach((c: any, idx: number) => {
-    categories.push({
-      id: `${profile.id}_movie_${c.category_id}`,
-      profileId: profile.id,
-      remoteId: String(c.category_id),
-      name: String(c.category_name || 'Filmler'),
-      kind: 'movie',
-      isHidden: false,
-      isLocked: false,
-      sortOrder: idx,
+  try {
+    const vodCats = await fetchJson(api('get_vod_categories'), profile.userAgent, {
+      timeoutMs: 30_000,
+      signal,
     });
-  });
+    (Array.isArray(vodCats) ? vodCats : []).forEach((c: any, idx: number) => {
+      categories.push({
+        id: `${profile.id}_movie_${c.category_id}`,
+        profileId: profile.id,
+        remoteId: String(c.category_id),
+        name: String(c.category_name || 'Filmler'),
+        kind: 'movie',
+        isHidden: false,
+        isLocked: false,
+        sortOrder: idx,
+      });
+    });
 
-  const vodStreams = await fetchJson(api('get_vod_streams'), profile.userAgent, {
-    timeoutMs: 45_000,
-    signal,
-  });
-  (Array.isArray(vodStreams) ? vodStreams : []).forEach((m: any) => {
-    const sid = String(m.stream_id);
-    const ext = String(m.container_extension || 'mp4').toLowerCase();
-    movieCount++;
-    streams.push({
-      id: `${profile.id}_movie_${sid}`,
-      profileId: profile.id,
-      categoryId: `${profile.id}_movie_${m.category_id}`,
-      kind: 'movie',
-      name: String(m.name || 'Film'),
-      streamUrl: `${base}/movie/${user}/${pass}/${sid}.${ext}`,
-      logoUrl: m.stream_icon || undefined,
-      backdropUrl: m.stream_icon || undefined,
-      containerExt: ext,
-      rating: m.rating ? String(m.rating) : undefined,
-      remoteId: sid,
-      engineHint: ext === 'mkv' || ext === 'avi' ? 'VLCKit' : 'AVPlayer',
+    const vodStreams = await fetchJson(api('get_vod_streams'), profile.userAgent, {
+      timeoutMs: 45_000,
+      signal,
     });
-  });
+    (Array.isArray(vodStreams) ? vodStreams : []).forEach((m: any) => {
+      const sid = String(m.stream_id);
+      const ext = String(m.container_extension || 'mp4').toLowerCase();
+      movieCount++;
+      streams.push({
+        id: `${profile.id}_movie_${sid}`,
+        profileId: profile.id,
+        categoryId: `${profile.id}_movie_${m.category_id}`,
+        kind: 'movie',
+        name: String(m.name || 'Film'),
+        streamUrl: `${base}/movie/${user}/${pass}/${sid}.${ext}`,
+        logoUrl: m.stream_icon || undefined,
+        backdropUrl: m.stream_icon || undefined,
+        containerExt: ext,
+        rating: m.rating ? String(m.rating) : undefined,
+        remoteId: sid,
+        engineHint: ext === 'mkv' || ext === 'avi' ? 'VLCKit' : 'AVPlayer',
+      });
+    });
+  } catch (err: unknown) {
+    if (!isUnsupportedEndpointError(err)) throw err;
+  }
 
-  const seriesCats = await fetchJson(api('get_series_categories'), profile.userAgent, {
-    timeoutMs: 30_000,
-    signal,
-  });
-  (Array.isArray(seriesCats) ? seriesCats : []).forEach((c: any, idx: number) => {
-    categories.push({
-      id: `${profile.id}_series_${c.category_id}`,
-      profileId: profile.id,
-      remoteId: String(c.category_id),
-      name: String(c.category_name || 'Diziler'),
-      kind: 'series',
-      isHidden: false,
-      isLocked: false,
-      sortOrder: idx,
+  try {
+    const seriesCats = await fetchJson(api('get_series_categories'), profile.userAgent, {
+      timeoutMs: 30_000,
+      signal,
     });
-  });
+    (Array.isArray(seriesCats) ? seriesCats : []).forEach((c: any, idx: number) => {
+      categories.push({
+        id: `${profile.id}_series_${c.category_id}`,
+        profileId: profile.id,
+        remoteId: String(c.category_id),
+        name: String(c.category_name || 'Diziler'),
+        kind: 'series',
+        isHidden: false,
+        isLocked: false,
+        sortOrder: idx,
+      });
+    });
 
-  const seriesList = await fetchJson(api('get_series'), profile.userAgent, {
-    timeoutMs: 45_000,
-    signal,
-  });
-  (Array.isArray(seriesList) ? seriesList : []).forEach((sr: any) => {
-    const sid = String(sr.series_id);
-    const backdrops = Array.isArray(sr.backdrop_path) ? sr.backdrop_path : [];
-    seriesCount++;
-    streams.push({
-      id: `${profile.id}_series_${sid}`,
-      profileId: profile.id,
-      categoryId: `${profile.id}_series_${sr.category_id}`,
-      kind: 'series',
-      name: String(sr.name || 'Dizi'),
-      streamUrl: '',
-      logoUrl: sr.cover || undefined,
-      backdropUrl: backdrops[0] || sr.cover || undefined,
-      rating: sr.rating ? String(sr.rating) : undefined,
-      year: sr.releaseDate ? String(sr.releaseDate).slice(0, 4) : undefined,
-      plot: sr.plot || undefined,
-      genre: sr.genre || undefined,
-      remoteId: sid,
-      engineHint: 'VLCKit',
+    const seriesList = await fetchJson(api('get_series'), profile.userAgent, {
+      timeoutMs: 45_000,
+      signal,
     });
-  });
+    (Array.isArray(seriesList) ? seriesList : []).forEach((sr: any) => {
+      const sid = String(sr.series_id);
+      const backdrops = Array.isArray(sr.backdrop_path) ? sr.backdrop_path : [];
+      seriesCount++;
+      streams.push({
+        id: `${profile.id}_series_${sid}`,
+        profileId: profile.id,
+        categoryId: `${profile.id}_series_${sr.category_id}`,
+        kind: 'series',
+        name: String(sr.name || 'Dizi'),
+        streamUrl: '',
+        logoUrl: sr.cover || undefined,
+        backdropUrl: backdrops[0] || sr.cover || undefined,
+        rating: sr.rating ? String(sr.rating) : undefined,
+        year: sr.releaseDate ? String(sr.releaseDate).slice(0, 4) : undefined,
+        plot: sr.plot || undefined,
+        genre: sr.genre || undefined,
+        remoteId: sid,
+        engineHint: 'VLCKit',
+      });
+    });
+  } catch (err: unknown) {
+    if (!isUnsupportedEndpointError(err)) throw err;
+  }
 
   return { categories, streams, liveCount, movieCount, seriesCount };
 }
@@ -423,7 +436,10 @@ export async function fetchXtreamCatchupEpg(
       // Only past programs (already aired)
       if (stopSec > nowSec) continue;
 
+      if (item.has_archive !== undefined && Number(item.has_archive) === 0) continue;
       const hasArchive = Number(item.has_archive ?? 1) === 1;
+      const rawStart =
+        typeof item.start === 'string' && item.start.trim() ? item.start.trim() : undefined;
       const startDate = new Date(startSec * 1000);
       const endDate = new Date(stopSec * 1000);
       const dateKey = `${startDate.getFullYear()}-${startDate.getMonth()}-${startDate.getDate()}`;
@@ -440,6 +456,7 @@ export async function fetchXtreamCatchupEpg(
         description: decodeMaybeBase64(item.description) || undefined,
         startTimestamp: startSec,
         stopTimestamp: stopSec,
+        rawStart,
         durationMin: Math.max(1, Math.round((stopSec - startSec) / 60)),
         startLabel: `${pad(startDate.getHours())}:${pad(startDate.getMinutes())}`,
         endLabel: `${pad(endDate.getHours())}:${pad(endDate.getMinutes())}`,
@@ -466,11 +483,22 @@ export function buildXtreamCatchupUrl(
   const base = normalizeBaseUrl(profile.serverUrl);
   const user = encodeURIComponent(profile.username ?? '');
   const pass = encodeURIComponent(profile.password ?? '');
-  const d =
-    typeof startIsoOrUnixSec === 'number'
-      ? new Date(startIsoOrUnixSec * 1000)
-      : new Date(startIsoOrUnixSec);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const startStr = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}:${pad(d.getUTCHours())}-${pad(d.getUTCMinutes())}`;
+  let startStr: string | null = null;
+  if (typeof startIsoOrUnixSec === 'string') {
+    const m = /^(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})(?::\d{2})?$/.exec(
+      startIsoOrUnixSec.trim()
+    );
+    if (m) {
+      startStr = `${m[1]}:${m[2]}-${m[3]}`;
+    }
+  }
+  if (!startStr) {
+    const d =
+      typeof startIsoOrUnixSec === 'number'
+        ? new Date(startIsoOrUnixSec * 1000)
+        : new Date(startIsoOrUnixSec);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    startStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}:${pad(d.getHours())}-${pad(d.getMinutes())}`;
+  }
   return `${base}/timeshift/${user}/${pass}/${durationMin}/${startStr}/${streamId}.${ext}`;
 }

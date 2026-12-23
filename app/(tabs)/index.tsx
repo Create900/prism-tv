@@ -2,15 +2,19 @@
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   StyleSheet,
   Text,
   View,
+  ViewToken,
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import * as LocalAuthentication from 'expo-local-authentication';
+import { BentoBottomSheet } from '@/components/BentoBottomSheet';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
@@ -45,6 +49,7 @@ function getMonogram(name: string): string {
 interface EpgCardProps {
   item: StreamItem;
   epg?: ShortEpgInfo;
+  isFavorite?: boolean;
   onPress: (item: StreamItem) => void;
   onLongPress: (item: StreamItem) => void;
 }
@@ -52,6 +57,7 @@ interface EpgCardProps {
 const EpgChannelCard = React.memo(function EpgChannelCard({
   item,
   epg,
+  isFavorite,
   onPress,
   onLongPress,
 }: EpgCardProps) {
@@ -85,7 +91,12 @@ const EpgChannelCard = React.memo(function EpgChannelCard({
             </Text>
           )}
         </View>
-        <View style={styles.liveDot} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {isFavorite ? (
+            <PrismIcon name="heart.fill" size={12} color={PRISM_COLORS.liveRed} />
+          ) : null}
+          <View style={styles.liveDot} />
+        </View>
       </View>
 
       <View style={styles.cardBody}>
@@ -118,6 +129,7 @@ export default function LiveTvScreen() {
     catalogVersion,
     favorites,
     unlockedCategoryIds,
+    unlockCategory,
     userAgent,
     setNowPlaying,
     toggleFavorite,
@@ -130,6 +142,8 @@ export default function LiveTvScreen() {
 
   const [filter, setFilter] = useState<EpgFilter>('all');
   const [cats, setCats] = useState<Category[]>([]);
+  const [selectedCat, setSelectedCat] = useState<string>('all');
+  const [catSheetOpen, setCatSheetOpen] = useState(false);
   const [channels, setChannels] = useState<StreamItem[]>([]);
   const [epgMap, setEpgMap] = useState<Record<string, ShortEpgInfo>>({});
   const [loading, setLoading] = useState(true);
@@ -137,6 +151,9 @@ export default function LiveTvScreen() {
   const offsetRef = useRef(0);
   const fetchingRef = useRef(false);
   const requestSeqRef = useRef(0);
+  const epgAttemptedRef = useRef<Set<string>>(new Set());
+
+  const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 
   const activeProfile = useMemo(
     () => profiles.find((p) => p.id === activeProfileId) ?? null,
@@ -144,7 +161,12 @@ export default function LiveTvScreen() {
   );
 
   useEffect(() => {
+    setSelectedCat('all');
+  }, [activeProfileId]);
+
+  useEffect(() => {
     setEpgMap({});
+    epgAttemptedRef.current.clear();
     if (!activeProfileId) return;
     getCategoriesByKind(activeProfileId, 'live', false).then(setCats).catch(() => {});
   }, [activeProfileId, catalogVersion]);
@@ -167,7 +189,9 @@ export default function LiveTvScreen() {
         const page = await getStreamsPage({
           profileId: activeProfileId,
           kind: 'live',
+          categoryId: selectedCat === 'all' ? undefined : selectedCat,
           onlyFavorites: filter === 'fav',
+          keywordFilter: filter === 'spor' || filter === 'sinema' ? filter : undefined,
           unlockedIds: unlockedCategoryIds,
           limit: PAGE_SIZE,
           offset: offsetRef.current,
@@ -185,57 +209,63 @@ export default function LiveTvScreen() {
         }
       }
     },
-    [activeProfileId, filter, unlockedCategoryIds, hasMore]
+    [activeProfileId, selectedCat, filter, unlockedCategoryIds, hasMore]
   );
 
   useEffect(() => {
     loadChannels(true);
-  }, [activeProfileId, filter, catalogVersion, unlockedCategoryIds]);
+  }, [activeProfileId, selectedCat, filter, catalogVersion, unlockedCategoryIds]);
 
-  // Enrich visible Xtream channels with short EPG
-  useEffect(() => {
-    if (!activeProfile || activeProfile.type !== 'xtream' || channels.length === 0) return;
-    let cancelled = false;
-    const targets = channels.slice(0, 12).filter((c) => c.remoteId && !epgMap[c.id]);
-    targets.forEach((ch) => {
-      fetchXtreamShortEpg(activeProfile, ch.remoteId!)
-        .then((info) => {
-          if (!cancelled && info) {
-            setEpgMap((prev) => ({ ...prev, [ch.id]: info }));
+  const activeProfileRef = useRef(activeProfile);
+  activeProfileRef.current = activeProfile;
+
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 20 }).current;
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: Array<ViewToken> }) => {
+      const prof = activeProfileRef.current;
+      if (!prof || prof.type !== 'xtream') return;
+      const targets: StreamItem[] = [];
+      for (const vt of viewableItems) {
+        const item = vt.item as StreamItem | undefined;
+        if (!item || !item.remoteId || epgAttemptedRef.current.has(item.id)) continue;
+        epgAttemptedRef.current.add(item.id);
+        targets.push(item);
+        if (targets.length >= 8) break;
+      }
+      if (targets.length === 0) return;
+      Promise.allSettled(
+        targets.map(async (ch) => ({
+          id: ch.id,
+          info: await fetchXtreamShortEpg(prof, ch.remoteId!),
+        }))
+      ).then((settled) => {
+        const patch: Record<string, ShortEpgInfo> = {};
+        let hasPatch = false;
+        for (const r of settled) {
+          if (r.status === 'fulfilled' && r.value.info) {
+            patch[r.value.id] = r.value.info;
+            hasPatch = true;
           }
-        })
-        .catch(() => {});
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [channels, activeProfile]);
+        }
+        if (hasPatch) {
+          setEpgMap((prev) => ({ ...prev, ...patch }));
+        }
+      });
+    }
+  ).current;
 
-  const catNameById = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const c of cats) map[c.id] = c.name;
-    return map;
-  }, [cats]);
-
-  const filteredChannels = useMemo(() => {
-    if (filter === 'all' || filter === 'fav') return channels;
-    const rx =
-      filter === 'spor'
-        ? /\b(spor|sport|bein|s sport|tivibu|nba|f1|euro|trt spor|a spor)\b/i
-        : /\b(sinema|film|movie|cinema|dizi|fx|hbo|belgesel|tv1000)\b/i;
-    return channels.filter((ch) => {
-      const catName = catNameById[ch.categoryId] || '';
-      return rx.test(ch.name) || rx.test(catName) || rx.test(ch.genre || '');
-    });
-  }, [channels, filter, catNameById]);
+  const selectedCatName = useMemo(() => {
+    if (selectedCat === 'all') return 'Kategoriler';
+    return cats.find((c) => c.id === selectedCat)?.name ?? 'Kategoriler';
+  }, [selectedCat, cats]);
 
   const handlePlay = useCallback(
     (item: StreamItem) => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      setNowPlaying(item, { playlist: filteredChannels });
+      setNowPlaying(item, { playlist: channels });
       router.push('/player');
     },
-    [filteredChannels, setNowPlaying, router]
+    [channels, setNowPlaying, router]
   );
 
   const handleToggleFav = useCallback(
@@ -247,15 +277,14 @@ export default function LiveTvScreen() {
   );
 
   const handleQuickScanDead = useCallback(async () => {
-    if (scanningDead || filteredChannels.length === 0) return;
+    if (scanningDead || channels.length === 0) return;
     Haptics.selectionAsync().catch(() => {});
     setScanningDead(true);
     try {
-      const targets = filteredChannels.slice(0, 50);
+      const targets = channels.slice(0, 50);
       const res = await scanStreamsHealth({
         streams: targets,
         userAgent,
-        concurrency: 6,
       });
       if (res.deadIds.length === 0) {
         Alert.alert('Tarama Tamamlandı', `${res.total} kanalın tamamı erişilebilir.`);
@@ -279,28 +308,78 @@ export default function LiveTvScreen() {
     } finally {
       setScanningDead(false);
     }
-  }, [scanningDead, filteredChannels, userAgent, bumpCatalogVersion]);
+  }, [scanningDead, channels, userAgent, bumpCatalogVersion]);
+
+  const handleSelectLiveCategory = useCallback(
+    async (cat: Category) => {
+      if (cat.isLocked && !unlockedCategoryIds[cat.id]) {
+        if (Platform.OS !== 'web') {
+          const hasHw = await LocalAuthentication.hasHardwareAsync().catch(() => false);
+          if (hasHw) {
+            const auth = await LocalAuthentication.authenticateAsync({
+              promptMessage: `${cat.name} kilidini açın`,
+              cancelLabel: 'İptal',
+            }).catch(() => ({ success: false }));
+            if (!auth.success) return;
+          }
+        }
+        unlockCategory(cat.id);
+      }
+      setFilter('all');
+      setSelectedCat(cat.id);
+    },
+    [unlockedCategoryIds, unlockCategory]
+  );
 
   return (
     <View style={[styles.screen, { paddingTop: Math.max(insets.top + 8, 24) }]}>
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <Text style={styles.largeTitle}>Canlı TV</Text>
-          {filteredChannels.length > 0 ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {cats.length > 0 ? (
+              <PrismPressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setCatSheetOpen(true);
+                }}
+                accessibilityLabel="Kategoriler"
+              >
+                <LiquidGlassSurface style={styles.catBtn} interactive>
+                  <Text style={styles.catBtnText} numberOfLines={1}>
+                    {selectedCatName}
+                  </Text>
+                  <PrismIcon name="chevron.down" size={12} color="#FFFFFF" />
+                </LiquidGlassSurface>
+              </PrismPressable>
+            ) : null}
+            {channels.length > 0 ? (
+              <PrismPressable
+                onPress={handleQuickScanDead}
+                accessibilityLabel="Ölü kanalları tara"
+                disabled={scanningDead}
+              >
+                <LiquidGlassSurface style={styles.scanBtn} interactive>
+                  {scanningDead ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <PrismIcon name="speedometer" size={16} color="#FFFFFF" />
+                  )}
+                </LiquidGlassSurface>
+              </PrismPressable>
+            ) : null}
             <PrismPressable
-              onPress={handleQuickScanDead}
-              accessibilityLabel="Ölü kanalları tara"
-              disabled={scanningDead}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                router.push('/settings');
+              }}
+              accessibilityLabel="Ayarlar"
             >
               <LiquidGlassSurface style={styles.scanBtn} interactive>
-                {scanningDead ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <PrismIcon name="speedometer" size={16} color="#FFFFFF" />
-                )}
+                <PrismIcon name="gearshape" size={16} color="#FFFFFF" />
               </LiquidGlassSurface>
             </PrismPressable>
-          ) : null}
+          </View>
         </View>
 
         <LiquidGlassSurface style={styles.segmentedWrap} tintColor="rgba(28, 28, 30, 0.65)">
@@ -313,6 +392,7 @@ export default function LiveTvScreen() {
                   style={[styles.segmentBtn, selected && styles.segmentBtnActive]}
                   onPress={() => {
                     Haptics.selectionAsync().catch(() => {});
+                    setSelectedCat('all');
                     setFilter(tab.key);
                   }}
                   accessibilityRole="tab"
@@ -331,11 +411,11 @@ export default function LiveTvScreen() {
         </LiquidGlassSurface>
       </View>
 
-      {loading && filteredChannels.length === 0 ? (
+      {loading && channels.length === 0 ? (
         <View style={styles.centerBox}>
           <ActivityIndicator color="#FFFFFF" size="small" />
         </View>
-      ) : filteredChannels.length === 0 ? (
+      ) : channels.length === 0 ? (
         <View style={styles.centerBox}>
           <Text style={styles.emptyTitle}>
             {filter === 'fav' ? 'Henüz favori kanal yok' : 'Kanal bulunamadı'}
@@ -349,13 +429,13 @@ export default function LiveTvScreen() {
       ) : (
         <FlashList
           key={`live-cols-${numCols}`}
-          data={filteredChannels}
+          data={channels}
           numColumns={numCols}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.listContent, isTablet && { paddingBottom: 32 }]}
-          onEndReached={() => {
-            if (filter === 'all' || filter === 'fav') loadChannels(false);
-          }}
+          viewabilityConfig={viewabilityConfig}
+          onViewableItemsChanged={onViewableItemsChanged}
+          onEndReached={() => loadChannels(false)}
           onEndReachedThreshold={0.4}
           renderItem={({ item, index }) => (
             <View
@@ -371,6 +451,7 @@ export default function LiveTvScreen() {
               <EpgChannelCard
                 item={item}
                 epg={epgMap[item.id]}
+                isFavorite={favoriteSet.has(item.id)}
                 onPress={handlePlay}
                 onLongPress={handleToggleFav}
               />
@@ -378,6 +459,26 @@ export default function LiveTvScreen() {
           )}
         />
       )}
+
+      <BentoBottomSheet
+        visible={catSheetOpen}
+        title="Canlı TV Kategorileri"
+        categories={cats}
+        selectedId={selectedCat === 'all' ? null : selectedCat}
+        favoritesOnly={filter === 'fav'}
+        favoritesCount={favorites.length}
+        unlockedIds={unlockedCategoryIds}
+        onSelectAll={() => {
+          setSelectedCat('all');
+          setFilter('all');
+        }}
+        onSelectFavorites={() => {
+          setSelectedCat('all');
+          setFilter('fav');
+        }}
+        onSelectCategory={handleSelectLiveCategory}
+        onClose={() => setCatSheetOpen(false)}
+      />
     </View>
   );
 }
@@ -410,6 +511,20 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  catBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    height: 34,
+    borderRadius: 17,
+    maxWidth: 150,
+  },
+  catBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
   },
   segmentedWrap: {
     borderRadius: 9999,

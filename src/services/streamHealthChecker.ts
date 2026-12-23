@@ -114,12 +114,83 @@ export async function checkSingleStreamAlive(
     }
   };
 
+  const runGetRangeXhr = (): Promise<{ ok: boolean; status: number }> => {
+    return new Promise((resolve) => {
+      if (parentSignal?.aborted) {
+        resolve({ ok: false, status: 0 });
+        return;
+      }
+      const xhr = new XMLHttpRequest();
+      let settled = false;
+      const finish = (ok: boolean, status: number) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (parentSignal) {
+          parentSignal.removeEventListener('abort', onParentAbort);
+        }
+        resolve({ ok, status });
+      };
+      const onParentAbort = () => {
+        try {
+          xhr.abort();
+        } catch {
+          // ignore abort error
+        }
+        finish(false, 0);
+      };
+      const timer = setTimeout(() => {
+        try {
+          xhr.abort();
+        } catch {
+          // ignore timeout abort error
+        }
+        finish(false, 0);
+      }, timeoutMs);
+
+      if (parentSignal) {
+        parentSignal.addEventListener('abort', onParentAbort, { once: true });
+      }
+
+      try {
+        xhr.open('GET', stream.streamUrl, true);
+        xhr.setRequestHeader('User-Agent', userAgent);
+        xhr.setRequestHeader('Range', 'bytes=0-1023');
+        if (stream.httpHeaders) {
+          for (const [k, v] of Object.entries(stream.httpHeaders)) {
+            if (k && v) xhr.setRequestHeader(k, v);
+          }
+        }
+        xhr.onreadystatechange = () => {
+          if (settled) return;
+          if (xhr.readyState >= 2) {
+            const status = xhr.status || 0;
+            if (status > 0) {
+              const ok = (status >= 200 && status < 400) || status === 416;
+              try {
+                xhr.abort();
+              } catch {
+                // ignore abort after headers received
+              }
+              finish(ok, status);
+            }
+          }
+        };
+        xhr.onerror = () => finish(false, xhr.status || 0);
+        xhr.ontimeout = () => finish(false, 0);
+        xhr.send();
+      } catch {
+        finish(false, 0);
+      }
+    });
+  };
+
   const headRes = await runProbe('HEAD', false);
   if (headRes.ok) return true;
   if (parentSignal?.aborted) return false;
-  // Many IPTV origins reject HEAD with 403/405/501; fallback to a 1KB Range GET probe
+  // Many IPTV origins reject HEAD with 403/405/501; fallback to a 1KB Range GET probe via XHR
   if (headRes.status === 403 || headRes.status === 405 || headRes.status === 501 || headRes.status === 0) {
-    const getRes = await runProbe('GET', true);
+    const getRes = await runGetRangeXhr();
     return getRes.ok;
   }
   return false;
@@ -132,7 +203,8 @@ export async function scanStreamsHealth(opts: {
   signal?: AbortSignal;
   onProgress?: (progress: StreamHealthScanProgress) => void;
 }): Promise<StreamHealthScanProgress> {
-  const { streams, userAgent = 'VLC/3.0.20 LibVLC', concurrency = 6, signal, onProgress } = opts;
+  const { streams, userAgent = 'VLC/3.0.20 LibVLC', concurrency = 2, signal, onProgress } = opts;
+  const effectiveConcurrency = Math.min(3, Math.max(1, concurrency), Math.max(1, streams.length));
   const total = streams.length;
   let checked = 0;
   let aliveCount = 0;
@@ -155,7 +227,7 @@ export async function scanStreamsHealth(opts: {
     }
   };
 
-  const workers = Array.from({ length: Math.min(concurrency, Math.max(1, total)) }, () => worker());
+  const workers = Array.from({ length: effectiveConcurrency }, () => worker());
   await Promise.all(workers);
 
   return { checked, total, deadIds, aliveCount };

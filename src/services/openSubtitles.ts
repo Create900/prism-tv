@@ -19,13 +19,31 @@ export async function searchOpenSubtitles(
     order_direction: 'desc',
   });
 
-  const res = await fetch(`${API_BASE}/subtitles?${params.toString()}`, {
-    headers: {
-      'Api-Key': apiKey.trim(),
-      'User-Agent': 'PrismTV v1.0.0',
-      Accept: 'application/json',
-    },
-  });
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 15_000);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/subtitles?${params.toString()}`, {
+      headers: {
+        'Api-Key': apiKey.trim(),
+        'User-Agent': 'PrismTV v1.0.0',
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+  } catch (err: unknown) {
+    clearTimeout(timer);
+    if (timedOut) {
+      throw new Error('OpenSubtitles araması zaman aşımına uğradı.');
+    }
+    throw err;
+  }
+  clearTimeout(timer);
 
   if (!res.ok) {
     throw new Error(`OpenSubtitles API hatası: HTTP ${res.status}`);
@@ -55,16 +73,34 @@ export async function downloadSubtitleToCache(
 ): Promise<string | null> {
   if (!apiKey.trim()) return null;
 
-  const linkRes = await fetch(`${API_BASE}/download`, {
-    method: 'POST',
-    headers: {
-      'Api-Key': apiKey.trim(),
-      'Content-Type': 'application/json',
-      'User-Agent': 'PrismTV v1.0.0',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify({ file_id: fileId }),
-  });
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 15_000);
+
+  let linkRes: Response;
+  try {
+    linkRes = await fetch(`${API_BASE}/download`, {
+      method: 'POST',
+      headers: {
+        'Api-Key': apiKey.trim(),
+        'Content-Type': 'application/json',
+        'User-Agent': 'PrismTV v1.0.0',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ file_id: fileId }),
+      signal: controller.signal,
+    });
+  } catch (err: unknown) {
+    clearTimeout(timer);
+    if (timedOut) {
+      throw new Error('Altyazı indirme isteği zaman aşımına uğradı.');
+    }
+    throw err;
+  }
+  clearTimeout(timer);
 
   if (!linkRes.ok) {
     throw new Error(`Altyazı indirme bağlantısı alınamadı (HTTP ${linkRes.status})`);
@@ -76,5 +112,9 @@ export async function downloadSubtitleToCache(
 
   const destUri = `${FileSystem.cacheDirectory}prism_sub_${fileId}.srt`;
   const result = await FileSystem.downloadAsync(downloadUrl, destUri);
+  if (result.status < 200 || result.status >= 300) {
+    await FileSystem.deleteAsync(destUri, { idempotent: true }).catch(() => {});
+    throw new Error(`Altyazı dosyası indirilemedi (HTTP ${result.status})`);
+  }
   return result.uri;
 }

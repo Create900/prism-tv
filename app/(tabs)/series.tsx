@@ -1,6 +1,7 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,14 +10,20 @@ import {
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import * as LocalAuthentication from 'expo-local-authentication';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
-import { getCategoriesByKind, getStreamsPage } from '@/db/database';
+import {
+  getCategoriesByKind,
+  getContinueWatchingStreams,
+  getStreamsPage,
+  searchStreamsFTS,
+} from '@/db/database';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { Category, StreamItem } from '@/types/iptv';
 import { useTabletLayout } from '@/utils/responsive';
@@ -28,17 +35,23 @@ export default function SeriesTabScreen() {
   const insets = useSafeAreaInsets();
   const { isTablet, isLandscape } = useTabletLayout();
   const numCols = isTablet ? (isLandscape ? 6 : 5) : 3;
-  const { activeProfileId, catalogVersion, unlockedCategoryIds } = usePrismStore();
+  const { activeProfileId, catalogVersion, unlockedCategoryIds, unlockCategory } = usePrismStore();
 
   const [cats, setCats] = useState<Category[]>([]);
   const [selectedCat, setSelectedCat] = useState('all');
   const [query, setQuery] = useState('');
   const [series, setSeries] = useState<StreamItem[]>([]);
+  const [searchResults, setSearchResults] = useState<StreamItem[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [continueItems, setContinueItems] = useState<
+    Array<StreamItem & { positionSec: number; durationSec: number }>
+  >([]);
   const [loading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(true);
   const offsetRef = useRef(0);
   const fetchingRef = useRef(false);
   const requestSeqRef = useRef(0);
+  const searchSeqRef = useRef(0);
 
   useEffect(() => {
     setSelectedCat('all');
@@ -93,15 +106,53 @@ export default function SeriesTabScreen() {
     loadPage(true);
   }, [activeProfileId, selectedCat, catalogVersion, unlockedCategoryIds]);
 
-  const filteredSeries = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return series;
-    return series.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        (s.genre && s.genre.toLowerCase().includes(q))
-    );
-  }, [series, query]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!activeProfileId) {
+        setContinueItems([]);
+        return;
+      }
+      getContinueWatchingStreams({
+        profileId: activeProfileId,
+        kind: 'series',
+        unlockedIds: unlockedCategoryIds,
+        limit: 10,
+      })
+        .then(setContinueItems)
+        .catch(() => setContinueItems([]));
+    }, [activeProfileId, catalogVersion, unlockedCategoryIds])
+  );
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!q || !activeProfileId) {
+      searchSeqRef.current++;
+      setSearchResults([]);
+      setSearchLoading(false);
+      return;
+    }
+    const seq = ++searchSeqRef.current;
+    setSearchLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const rows = await searchStreamsFTS(q, {
+          profileId: activeProfileId,
+          unlockedIds: unlockedCategoryIds,
+          limit: 80,
+        });
+        if (seq !== searchSeqRef.current) return;
+        setSearchResults(rows.filter((r) => r.kind === 'series'));
+      } catch {
+        if (seq === searchSeqRef.current) setSearchResults([]);
+      } finally {
+        if (seq === searchSeqRef.current) setSearchLoading(false);
+      }
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [query, activeProfileId, unlockedCategoryIds]);
+
+  const isSearching = query.trim().length > 0;
+  const displayedSeries = isSearching ? searchResults : series;
 
   const openDetail = useCallback(
     (item: StreamItem) => {
@@ -114,7 +165,29 @@ export default function SeriesTabScreen() {
   return (
     <View style={[styles.screen, { paddingTop: Math.max(insets.top + 8, 24) }]}>
       <View style={styles.header}>
-        <Text style={styles.largeTitle}>Diziler</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingRight: 16 }}>
+          <Text style={styles.largeTitle}>Diziler</Text>
+          <PrismPressable
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              router.push('/settings');
+            }}
+            accessibilityLabel="Ayarlar"
+          >
+            <LiquidGlassSurface
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              interactive
+            >
+              <PrismIcon name="gearshape" size={16} color="#FFFFFF" />
+            </LiquidGlassSurface>
+          </PrismPressable>
+        </View>
 
         {/* Native #1C1C1E Search Bar */}
         <View style={styles.searchWrap}>
@@ -161,11 +234,25 @@ export default function SeriesTabScreen() {
 
           {cats.map((cat) => {
             const active = selectedCat === cat.id;
+            const locked = cat.isLocked && !unlockedCategoryIds[cat.id];
             return (
               <PrismPressable
                 key={cat.id}
-                onPress={() => {
+                onPress={async () => {
                   Haptics.selectionAsync().catch(() => {});
+                  if (locked) {
+                    if (Platform.OS !== 'web') {
+                      const hasHw = await LocalAuthentication.hasHardwareAsync().catch(() => false);
+                      if (hasHw) {
+                        const auth = await LocalAuthentication.authenticateAsync({
+                          promptMessage: `${cat.name} kilidini açın`,
+                          cancelLabel: 'İptal',
+                        }).catch(() => ({ success: false }));
+                        if (!auth.success) return;
+                      }
+                    }
+                    unlockCategory(cat.id);
+                  }
                   setSelectedCat(cat.id);
                 }}
               >
@@ -173,9 +260,12 @@ export default function SeriesTabScreen() {
                   style={[styles.chip, active && styles.chipActive]}
                   tintColor={active ? 'rgba(255, 255, 255, 0.18)' : 'rgba(28, 28, 30, 0.55)'}
                 >
-                  <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                    {cat.name}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    {locked ? <PrismIcon name="lock.fill" size={11} color="#D4AF7A" /> : null}
+                    <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
+                      {cat.name}
+                    </Text>
+                  </View>
                 </LiquidGlassSurface>
               </PrismPressable>
             );
@@ -183,11 +273,11 @@ export default function SeriesTabScreen() {
         </ScrollView>
       </View>
 
-      {loading && filteredSeries.length === 0 ? (
+      {(isSearching ? searchLoading : loading) && displayedSeries.length === 0 ? (
         <View style={styles.centerBox}>
           <ActivityIndicator color="#FFFFFF" size="small" />
         </View>
-      ) : filteredSeries.length === 0 ? (
+      ) : displayedSeries.length === 0 ? (
         <View style={styles.centerBox}>
           <Text style={styles.emptyTitle}>Dizi bulunamadı</Text>
           <Text style={styles.emptySub}>
@@ -197,12 +287,79 @@ export default function SeriesTabScreen() {
       ) : (
         <FlashList
           key={`series-cols-${numCols}`}
-          data={filteredSeries}
+          data={displayedSeries}
           numColumns={numCols}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.gridContent, isTablet && { paddingBottom: 32 }]}
+          ListHeaderComponent={
+            !isSearching && continueItems.length > 0 ? (
+              <View style={{ marginBottom: 18, gap: 10 }}>
+                <Text style={{ fontSize: 17, fontWeight: '700', color: '#FFFFFF' }}>
+                  İzlemeye Devam Et
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 10 }}
+                >
+                  {continueItems.map((cw) => {
+                    const pct =
+                      cw.durationSec > 0
+                        ? Math.max(0.06, Math.min(1, cw.positionSec / cw.durationSec))
+                        : 0.4;
+                    return (
+                      <PrismPressable
+                        key={cw.id}
+                        style={{ width: 148, gap: 5 }}
+                        onPress={() => openDetail(cw)}
+                      >
+                        <View
+                          style={{
+                            width: 148,
+                            height: 88,
+                            borderRadius: 10,
+                            overflow: 'hidden',
+                            backgroundColor: PRISM_COLORS.bentoElevated,
+                          }}
+                        >
+                          {cw.backdropUrl || cw.logoUrl ? (
+                            <Image
+                              source={{ uri: cw.backdropUrl || cw.logoUrl }}
+                              style={StyleSheet.absoluteFill}
+                              contentFit="cover"
+                            />
+                          ) : null}
+                          <View
+                            style={{
+                              position: 'absolute',
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              height: 3,
+                              backgroundColor: 'rgba(255,255,255,0.2)',
+                            }}
+                          >
+                            <View
+                              style={{
+                                width: `${Math.round(pct * 100)}%`,
+                                height: '100%',
+                                backgroundColor: '#D4AF7A',
+                              }}
+                            />
+                          </View>
+                        </View>
+                        <Text style={styles.posterTitle} numberOfLines={1}>
+                          {cw.name}
+                        </Text>
+                      </PrismPressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null
+          }
           onEndReached={() => {
-            if (!query.trim()) loadPage(false);
+            if (!isSearching) loadPage(false);
           }}
           onEndReachedThreshold={0.4}
           renderItem={({ item, index }) => {

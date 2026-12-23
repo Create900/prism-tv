@@ -1,4 +1,4 @@
-import { Category, ContentKind, Profile, StreamItem } from '@/types/iptv';
+import { Category, ContentKind, Profile, SeriesEpisode, StreamItem } from '@/types/iptv';
 
 export interface StalkerSession {
   portalUrl: string;
@@ -98,13 +98,37 @@ async function stalkerFetchJson(
 }
 
 export async function createStalkerSession(profile: Profile): Promise<StalkerSession> {
-  const portalUrl = cleanPortalUrl(profile.serverUrl);
+  const initialPortal = cleanPortalUrl(profile.serverUrl);
   const mac = validateMacAddress(profile.macAddress || '00:1A:79:00:00:01');
+  const candidates = [initialPortal];
+  if (!initialPortal.endsWith('/server/load.php')) {
+    const base = initialPortal.replace(/\/portal\.php$/i, '');
+    candidates.push(`${base}/server/load.php`);
+  }
 
-  const hsUrl = `${portalUrl}?type=stb&action=handshake&token=&JsHttpRequest=1-xml`;
-  const hsJson = await stalkerFetchJson(hsUrl, stalkerHeaders(mac, profile.userAgent));
-  const token = hsJson?.js?.token;
-  if (!token) throw new Error('Stalker portal token döndürmedi');
+  let portalUrl = initialPortal;
+  let token: string | undefined;
+  let lastErr: unknown;
+
+  for (const candidate of candidates) {
+    try {
+      const hsUrl = `${candidate}?type=stb&action=handshake&token=&JsHttpRequest=1-xml`;
+      const hsJson = await stalkerFetchJson(hsUrl, stalkerHeaders(mac, profile.userAgent));
+      const candidateToken = hsJson?.js?.token;
+      if (candidateToken) {
+        portalUrl = candidate;
+        token = String(candidateToken);
+        break;
+      }
+      lastErr = new Error('Stalker portal token döndürmedi');
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  if (!token) {
+    throw lastErr instanceof Error ? lastErr : new Error('Stalker portal token döndürmedi');
+  }
 
   // Register MAG profile session
   await stalkerFetchJson(
@@ -207,6 +231,7 @@ export async function syncStalkerProvider(profile: Profile): Promise<{
 }> {
   const session = await createStalkerSession(profile);
   const headers = stalkerHeaders(session.mac, session.userAgent, session.token);
+  const persistedHeaders = stalkerHeaders(session.mac, session.userAgent);
 
   const categories: Category[] = [];
   const streams: StreamItem[] = [];
@@ -258,7 +283,7 @@ export async function syncStalkerProvider(profile: Profile): Promise<{
       containerExt: 'ts',
       remoteId: String(ch.id),
       engineHint: 'VLCKit',
-      httpHeaders: headers,
+      httpHeaders: persistedHeaders,
     });
   }
 
@@ -302,7 +327,7 @@ export async function syncStalkerProvider(profile: Profile): Promise<{
         containerExt: 'mp4',
         remoteId: String(v.id),
         engineHint: 'VLCKit',
-        httpHeaders: headers,
+        httpHeaders: persistedHeaders,
       });
     }
   } catch {
@@ -347,7 +372,7 @@ export async function syncStalkerProvider(profile: Profile): Promise<{
         rating: s.rating_imdb ? String(s.rating_imdb) : undefined,
         remoteId: String(s.id),
         engineHint: 'VLCKit',
-        httpHeaders: headers,
+        httpHeaders: persistedHeaders,
       });
     }
   } catch {
@@ -355,4 +380,71 @@ export async function syncStalkerProvider(profile: Profile): Promise<{
   }
 
   return { categories, streams, liveCount, movieCount, seriesCount };
+}
+
+export async function fetchStalkerSeriesEpisodes(
+  profile: Profile,
+  seriesRemoteId: string
+): Promise<SeriesEpisode[]> {
+  const session = await getOrCreateStalkerSession(profile);
+  const headers = stalkerHeaders(session.mac, session.userAgent, session.token);
+  const seasonsJson = await stalkerFetchJson(
+    `${session.portalUrl}?type=series&action=get_ordered_list&movie_id=${encodeURIComponent(seriesRemoteId)}&JsHttpRequest=1-xml`,
+    headers,
+    25_000
+  );
+  const seasonRows = Array.isArray(seasonsJson?.js?.data) ? seasonsJson.js.data : [];
+  const episodes: SeriesEpisode[] = [];
+
+  for (let sIdx = 0; sIdx < seasonRows.length; sIdx++) {
+    const row = seasonRows[sIdx];
+    const seasonId = String(row.id ?? '');
+    const seasonNum = Number(row.season_number ?? row.name?.match?.(/\d+/)?.[0] ?? sIdx + 1) || sIdx + 1;
+    if (Array.isArray(row.series) && row.series.length > 0 && row.cmd) {
+      for (const epNumRaw of row.series) {
+        const epNum = Number(epNumRaw) || 1;
+        episodes.push({
+          id: `${seriesRemoteId}_s${seasonNum}_e${epNum}`,
+          seasonNum,
+          episodeNum: epNum,
+          title: `Sezon ${seasonNum} · Bölüm ${epNum}`,
+          streamUrl: String(row.cmd),
+          containerExt: 'mp4',
+          durationLabel: '',
+          plot: '',
+        });
+      }
+      continue;
+    }
+    if (!seasonId) continue;
+    try {
+      const epJson = await stalkerFetchJson(
+        `${session.portalUrl}?type=series&action=get_ordered_list&movie_id=${encodeURIComponent(seriesRemoteId)}&season_id=${encodeURIComponent(seasonId)}&JsHttpRequest=1-xml`,
+        headers,
+        25_000
+      );
+      const epRows = Array.isArray(epJson?.js?.data) ? epJson.js.data : [];
+      for (let eIdx = 0; eIdx < epRows.length; eIdx++) {
+        const ep = epRows[eIdx];
+        const cmd = String(ep.cmd || '').trim();
+        if (!cmd) continue;
+        const epNum = Number(ep.series_number ?? ep.episode_num ?? eIdx + 1) || eIdx + 1;
+        episodes.push({
+          id: String(ep.id || `${seriesRemoteId}_s${seasonNum}_e${epNum}`),
+          seasonNum,
+          episodeNum: epNum,
+          title: String(ep.name || `Bölüm ${epNum}`),
+          streamUrl: cmd,
+          containerExt: 'mp4',
+          durationLabel: String(ep.time ? `${ep.time} dk` : ''),
+          plot: String(ep.description || ''),
+          stillUrl: ep.screenshot_uri || undefined,
+        });
+      }
+    } catch {
+      // ignore individual season error
+    }
+  }
+
+  return episodes.sort((a, b) => a.seasonNum - b.seasonNum || a.episodeNum - b.episodeNum);
 }

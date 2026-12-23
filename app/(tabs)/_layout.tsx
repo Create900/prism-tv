@@ -1,6 +1,7 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Redirect, Tabs } from 'expo-router';
+import { Icon, Label, NativeTabs } from 'expo-router/unstable-native-tabs';
 import { SpatialSplitDock } from '@/components/SpatialSplitDock';
 import { TabletSidebar } from '@/components/TabletSidebar';
 import { usePrismStore } from '@/store/usePrismStore';
@@ -13,6 +14,33 @@ export default function TabsLayout() {
 
   if (isHydrated && profilesCount === 0) {
     return <Redirect href="/onboarding" />;
+  }
+
+  if (Platform.OS === 'ios' && !isTablet) {
+    return (
+      <NativeTabs tintColor="#FFFFFF" minimizeBehavior="onScrollDown">
+        <NativeTabs.Trigger name="index">
+          <Icon sf={{ default: 'tv', selected: 'tv.fill' }} />
+          <Label>Canlı</Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="movies">
+          <Icon sf={{ default: 'film', selected: 'film.fill' }} />
+          <Label>Filmler</Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="series">
+          <Icon sf={{ default: 'square.stack.3d.up', selected: 'square.stack.3d.up.fill' }} />
+          <Label>Diziler</Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="downloads">
+          <Icon sf={{ default: 'arrow.down.circle', selected: 'arrow.down.circle.fill' }} />
+          <Label>Arşiv</Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="search" role="search">
+          <Icon sf={{ default: 'magnifyingglass', selected: 'magnifyingglass' }} />
+          <Label>Ara</Label>
+        </NativeTabs.Trigger>
+      </NativeTabs>
+    );
   }
 
   return (
@@ -30,7 +58,7 @@ export default function TabsLayout() {
           <Tabs.Screen name="movies" />
           <Tabs.Screen name="series" />
           <Tabs.Screen name="downloads" />
-          <Tabs.Screen name="settings" />
+          <Tabs.Screen name="search" />
         </Tabs>
       </View>
       {!isTablet ? <SpatialSplitDock /> : null}

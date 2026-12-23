@@ -1,5 +1,5 @@
-import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Category } from '@/types/iptv';
@@ -34,6 +34,20 @@ export function BentoBottomSheet({
   onClose,
 }: BentoBottomSheetProps) {
   const insets = useSafeAreaInsets();
+  const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    if (!visible) {
+      setSearchQuery('');
+    }
+  }, [visible]);
+
+  const filteredCategories = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
+    if (!q) return categories;
+    return categories.filter((c) => c.name.toLocaleLowerCase('tr-TR').includes(q));
+  }, [categories, searchQuery]);
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
@@ -46,6 +60,22 @@ export function BentoBottomSheet({
               <Ionicons name="close" size={18} color={PRISM_COLORS.textPrimary} />
             </PrismPressable>
           </View>
+
+          {categories.length > 15 ? (
+            <View style={styles.searchWrap}>
+              <Ionicons name="search" size={15} color={PRISM_COLORS.textMuted} />
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Kategori ara..."
+                placeholderTextColor={PRISM_COLORS.textMuted}
+                style={styles.searchInput}
+                autoCorrect={false}
+                autoCapitalize="none"
+                clearButtonMode="while-editing"
+              />
+            </View>
+          ) : null}
 
           <View style={styles.quickRow}>
             <PrismPressable
@@ -87,10 +117,10 @@ export function BentoBottomSheet({
             contentContainerStyle={styles.listGroup}
             showsVerticalScrollIndicator={false}
           >
-            {categories.map((cat, idx) => {
+            {filteredCategories.map((cat, idx) => {
               const active = selectedId === cat.id && !favoritesOnly;
               const locked = cat.isLocked && !unlockedIds[cat.id];
-              const isLast = idx === categories.length - 1;
+              const isLast = idx === filteredCategories.length - 1;
               return (
                 <PrismPressable
                   key={cat.id}
@@ -165,6 +195,23 @@ const styles = StyleSheet.create({
     color: PRISM_COLORS.textPrimary,
     fontSize: 20,
     fontWeight: '600',
+  },
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    height: 36,
+    marginBottom: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  searchInput: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 14,
   },
   closeBtn: {
     width: 32,

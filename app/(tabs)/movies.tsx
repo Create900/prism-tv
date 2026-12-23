@@ -1,23 +1,31 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import * as LocalAuthentication from 'expo-local-authentication';
+import { BentoBottomSheet } from '@/components/BentoBottomSheet';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
-import { getContinueWatchingStreams, getStreamsPage } from '@/db/database';
+import {
+  getCategoriesByKind,
+  getContinueWatchingStreams,
+  getStreamsPage,
+} from '@/db/database';
 import { PRISM_COLORS } from '@/theme/prismTheme';
-import { StreamItem } from '@/types/iptv';
+import { Category, StreamItem } from '@/types/iptv';
 import { useTabletLayout } from '@/utils/responsive';
 
 const PAGE_SIZE = 90;
@@ -32,10 +40,15 @@ export default function MoviesTabScreen() {
     catalogVersion,
     favorites,
     unlockedCategoryIds,
+    unlockCategory,
     setNowPlaying,
     toggleFavorite,
   } = usePrismStore();
 
+  const [cats, setCats] = useState<Category[]>([]);
+  const [selectedCat, setSelectedCat] = useState<string>('all');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [catSheetOpen, setCatSheetOpen] = useState(false);
   const [movies, setMovies] = useState<StreamItem[]>([]);
   const [resumeList, setResumeList] = useState<
     Array<StreamItem & { positionSec: number; durationSec: number }>
@@ -45,6 +58,19 @@ export default function MoviesTabScreen() {
   const fetchingRef = useRef(false);
   const requestSeqRef = useRef(0);
   const [hasMore, setHasMore] = useState(true);
+
+  useEffect(() => {
+    setSelectedCat('all');
+    setOnlyFavorites(false);
+  }, [activeProfileId]);
+
+  useEffect(() => {
+    if (!activeProfileId) {
+      setCats([]);
+      return;
+    }
+    getCategoriesByKind(activeProfileId, 'movie', false).then(setCats).catch(() => {});
+  }, [activeProfileId, catalogVersion]);
 
   useFocusEffect(
     useCallback(() => {
@@ -78,6 +104,8 @@ export default function MoviesTabScreen() {
         const page = await getStreamsPage({
           profileId: activeProfileId,
           kind: 'movie',
+          categoryId: selectedCat === 'all' ? undefined : selectedCat,
+          onlyFavorites,
           unlockedIds: unlockedCategoryIds,
           limit: PAGE_SIZE,
           offset: offsetRef.current,
@@ -95,12 +123,33 @@ export default function MoviesTabScreen() {
         }
       }
     },
-    [activeProfileId, unlockedCategoryIds, hasMore]
+    [activeProfileId, selectedCat, onlyFavorites, unlockedCategoryIds, hasMore]
   );
 
   useEffect(() => {
     loadPage(true);
-  }, [activeProfileId, catalogVersion, unlockedCategoryIds]);
+  }, [activeProfileId, selectedCat, onlyFavorites, catalogVersion, unlockedCategoryIds]);
+
+  const handleSelectMovieCategory = useCallback(
+    async (cat: Category) => {
+      if (cat.isLocked && !unlockedCategoryIds[cat.id]) {
+        if (Platform.OS !== 'web') {
+          const hasHw = await LocalAuthentication.hasHardwareAsync().catch(() => false);
+          if (hasHw) {
+            const auth = await LocalAuthentication.authenticateAsync({
+              promptMessage: `${cat.name} kilidini açın`,
+              cancelLabel: 'İptal',
+            }).catch(() => ({ success: false }));
+            if (!auth.success) return;
+          }
+        }
+        unlockCategory(cat.id);
+      }
+      setOnlyFavorites(false);
+      setSelectedCat(cat.id);
+    },
+    [unlockedCategoryIds, unlockCategory]
+  );
 
   const heroMovie = useMemo(() => {
     return movies.find((m) => m.backdropUrl || m.logoUrl) ?? movies[0] ?? null;
@@ -108,14 +157,25 @@ export default function MoviesTabScreen() {
 
   const isHeroFav = heroMovie ? favorites.includes(heroMovie.id) : false;
 
+  const isFiltered = selectedCat !== 'all' || onlyFavorites;
   const newReleases = useMemo(() => {
+    if (isFiltered) return [];
     if (!heroMovie) return movies;
     return movies.filter((m) => m.id !== heroMovie.id).slice(0, 18);
-  }, [movies, heroMovie]);
+  }, [movies, heroMovie, isFiltered]);
 
-  const moreMovies = useMemo(() => {
+  const catalogMovies = useMemo(() => {
+    if (isFiltered) return movies;
     return movies.slice(19);
-  }, [movies]);
+  }, [movies, isFiltered]);
+
+  const filterBadgeLabel = useMemo(() => {
+    if (onlyFavorites) return 'Favoriler';
+    if (selectedCat === 'all') return 'Kategoriler';
+    return cats.find((c) => c.id === selectedCat)?.name ?? 'Kategoriler';
+  }, [onlyFavorites, selectedCat, cats]);
+
+  const numCols = isTablet ? tabletGridCols : 3;
 
   const openDetail = useCallback(
     (item: StreamItem) => {
@@ -145,29 +205,78 @@ export default function MoviesTabScreen() {
   if (movies.length === 0) {
     return (
       <View style={[styles.screen, styles.centerBox, { paddingTop: insets.top }]}>
-        <Text style={styles.emptyTitle}>Film arşivi boş</Text>
-        <Text style={styles.emptySub}>
-          Ayarlar sekmesinden IPTV listenizi senkronize edebilirsiniz.
+        <PrismPressable
+          style={{
+            position: 'absolute',
+            top: Math.max(insets.top + 8, 24),
+            right: 16,
+            zIndex: 20,
+          }}
+          onPress={() => {
+            Haptics.selectionAsync().catch(() => {});
+            router.push('/settings');
+          }}
+          accessibilityLabel="Ayarlar"
+        >
+          <LiquidGlassSurface style={styles.settingsFloatingBtn} interactive>
+            <PrismIcon name="gearshape" size={16} color="#FFFFFF" />
+          </LiquidGlassSurface>
+        </PrismPressable>
+        <Text style={styles.emptyTitle}>
+          {isFiltered ? 'Bu filtrede film bulunamadı' : 'Film arşivi boş'}
         </Text>
+        <Text style={styles.emptySub}>
+          {isFiltered
+            ? 'Tüm filmlere dönebilir veya başka bir kategori seçebilirsiniz.'
+            : 'Ayarlar sekmesinden IPTV listenizi senkronize edebilirsiniz.'}
+        </Text>
+        {isFiltered ? (
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+            <PrismPressable
+              style={styles.playPill}
+              onPress={() => {
+                setSelectedCat('all');
+                setOnlyFavorites(false);
+              }}
+            >
+              <Text style={styles.playPillText}>Tüm Filmleri Göster</Text>
+            </PrismPressable>
+            <PrismPressable
+              style={styles.filterBtn}
+              onPress={() => setCatSheetOpen(true)}
+            >
+              <Text style={styles.filterBtnText}>Kategori Seç</Text>
+            </PrismPressable>
+          </View>
+        ) : null}
+
+        <BentoBottomSheet
+          visible={catSheetOpen}
+          title="Film Kategorileri"
+          categories={cats}
+          selectedId={selectedCat === 'all' ? null : selectedCat}
+          favoritesOnly={onlyFavorites}
+          favoritesCount={favorites.length}
+          unlockedIds={unlockedCategoryIds}
+          onSelectAll={() => {
+            setOnlyFavorites(false);
+            setSelectedCat('all');
+          }}
+          onSelectFavorites={() => {
+            setSelectedCat('all');
+            setOnlyFavorites(true);
+          }}
+          onSelectCategory={handleSelectMovieCategory}
+          onClose={() => setCatSheetOpen(false)}
+        />
       </View>
     );
   }
 
-  return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.scrollContent, isTablet && { paddingBottom: 32 }]}
-      showsVerticalScrollIndicator={false}
-      scrollEventThrottle={200}
-      onScroll={(e) => {
-        const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
-        if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 450) {
-          loadPage(false);
-        }
-      }}
-    >
+  const renderHeader = () => (
+    <View style={{ gap: 28, paddingBottom: 14 }}>
       {/* Edge-to-Edge Hero Banner fading into #000000 OLED Black */}
-      {heroMovie ? (
+      {!isFiltered && heroMovie ? (
         <View style={[styles.heroWrap, isTablet && { height: isLandscape ? 480 : 460 }]}>
           {heroMovie.backdropUrl || heroMovie.logoUrl ? (
             <Image
@@ -189,11 +298,17 @@ export default function MoviesTabScreen() {
               <Text style={styles.heroTitle} numberOfLines={2}>
                 {heroMovie.name}
               </Text>
-              <Text style={styles.heroMeta} numberOfLines={1}>
-                {[heroMovie.genre || 'Sinema', heroMovie.year || '2026', '4K Dolby Vision']
-                  .filter(Boolean)
-                  .join(' • ')}
-              </Text>
+              {heroMovie.genre || heroMovie.year || heroMovie.rating ? (
+                <Text style={styles.heroMeta} numberOfLines={1}>
+                  {[
+                    heroMovie.genre,
+                    heroMovie.year,
+                    heroMovie.rating ? `${heroMovie.rating} IMDb` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' • ')}
+                </Text>
+              ) : null}
             </View>
 
             <View style={styles.heroActions}>
@@ -225,10 +340,12 @@ export default function MoviesTabScreen() {
             </View>
           </View>
         </View>
-      ) : null}
+      ) : (
+        <View style={{ paddingTop: Math.max(insets.top + 52, 68) }} />
+      )}
 
       {/* İzlemeye Devam Et (16:9 Horizontal Shelf) */}
-      {resumeList.length > 0 ? (
+      {!isFiltered && resumeList.length > 0 ? (
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>İzlemeye Devam Et</Text>
@@ -281,7 +398,7 @@ export default function MoviesTabScreen() {
       ) : null}
 
       {/* Yeni Eklenenler (2:3 Vertical Poster Shelf) */}
-      {newReleases.length > 0 ? (
+      {!isFiltered && newReleases.length > 0 ? (
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Yeni Eklenenler</Text>
@@ -317,22 +434,73 @@ export default function MoviesTabScreen() {
         </View>
       ) : null}
 
-      {/* Tüm Filmler (3-Column 2:3 Grid) */}
-      {moreMovies.length > 0 ? (
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Katalog</Text>
-          </View>
-          <View style={styles.gridWrap}>
-            {moreMovies.map((item) => (
-              <PrismPressable
-                key={item.id}
-                style={[
-                  styles.gridCard,
-                  isTablet && { width: tabletGridCols === 6 ? '15.6%' : '18.8%' },
-                ]}
-                onPress={() => openDetail(item)}
-              >
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Katalog</Text>
+        <PrismPressable
+          onPress={() => {
+            Haptics.selectionAsync().catch(() => {});
+            setCatSheetOpen(true);
+          }}
+          accessibilityLabel="Film Kategorileri"
+        >
+          <LiquidGlassSurface style={styles.filterBtn} interactive>
+            <Text style={styles.filterBtnText} numberOfLines={1}>
+              {filterBadgeLabel}
+            </Text>
+            <PrismIcon name="chevron.down" size={12} color="#FFFFFF" />
+          </LiquidGlassSurface>
+        </PrismPressable>
+      </View>
+    </View>
+  );
+
+  return (
+    <View style={styles.screen}>
+      <PrismPressable
+        style={{
+          position: 'absolute',
+          top: Math.max(insets.top + 8, 24),
+          right: 16,
+          zIndex: 20,
+        }}
+        onPress={() => {
+          Haptics.selectionAsync().catch(() => {});
+          router.push('/settings');
+        }}
+        accessibilityLabel="Ayarlar"
+      >
+        <LiquidGlassSurface style={styles.settingsFloatingBtn} interactive>
+          <PrismIcon name="gearshape" size={16} color="#FFFFFF" />
+        </LiquidGlassSurface>
+      </PrismPressable>
+      <FlashList
+        key={`movies-cols-${numCols}`}
+        data={catalogMovies}
+        numColumns={numCols}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={renderHeader()}
+        contentContainerStyle={[
+          styles.flashContent,
+          isTablet && { paddingBottom: 32 },
+        ]}
+        onEndReached={() => loadPage(false)}
+        onEndReachedThreshold={0.4}
+        renderItem={({ item, index }) => {
+          const col = index % numCols;
+          return (
+            <View
+              style={[
+                styles.flashCell,
+                isTablet
+                  ? { paddingHorizontal: 5 }
+                  : [
+                      { paddingHorizontal: 3 },
+                      col === 0 && { paddingLeft: 16, paddingRight: 4 },
+                      col === numCols - 1 && { paddingLeft: 4, paddingRight: 16 },
+                    ],
+              ]}
+            >
+              <PrismPressable style={styles.flashCard} onPress={() => openDetail(item)}>
                 <View style={styles.posterFrame}>
                   {item.logoUrl || item.backdropUrl ? (
                     <Image
@@ -346,11 +514,31 @@ export default function MoviesTabScreen() {
                   {item.name}
                 </Text>
               </PrismPressable>
-            ))}
-          </View>
-        </View>
-      ) : null}
-    </ScrollView>
+            </View>
+          );
+        }}
+      />
+
+      <BentoBottomSheet
+        visible={catSheetOpen}
+        title="Film Kategorileri"
+        categories={cats}
+        selectedId={selectedCat === 'all' ? null : selectedCat}
+        favoritesOnly={onlyFavorites}
+        favoritesCount={favorites.length}
+        unlockedIds={unlockedCategoryIds}
+        onSelectAll={() => {
+          setOnlyFavorites(false);
+          setSelectedCat('all');
+        }}
+        onSelectFavorites={() => {
+          setSelectedCat('all');
+          setOnlyFavorites(true);
+        }}
+        onSelectCategory={handleSelectMovieCategory}
+        onClose={() => setCatSheetOpen(false)}
+      />
+    </View>
   );
 }
 
@@ -359,9 +547,40 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: PRISM_COLORS.oledBlack,
   },
+  settingsFloatingBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   scrollContent: {
     paddingBottom: 150,
     gap: 28,
+  },
+  flashContent: {
+    paddingBottom: 150,
+  },
+  flashCell: {
+    flex: 1,
+    marginBottom: 14,
+  },
+  flashCard: {
+    gap: 5,
+  },
+  filterBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    height: 30,
+    borderRadius: 15,
+    maxWidth: 155,
+  },
+  filterBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
   },
   heroWrap: {
     height: 440,

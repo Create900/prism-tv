@@ -21,7 +21,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import * as Haptics from 'expo-haptics';
-import { PrismVlcView, PrismVlcViewRef, VlcStats, VlcTrack } from '../modules/prism-vlc';
+import { PrismBgDownload, PrismVlcView, PrismVlcViewRef, VlcStats, VlcTrack } from '../modules/prism-vlc';
 import { syncDefaultOrientation } from '@/utils/responsive';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { PrismIcon } from '@/components/PrismIcon';
@@ -86,6 +86,7 @@ export default function PlayerScreen() {
     downloads,
     profiles,
     activeProfileId,
+    unlockedCategoryIds,
     resumeSeekSec,
     activeEngine,
     isPlaying,
@@ -128,6 +129,9 @@ export default function PlayerScreen() {
   const volumeRef = useRef<number>(1.0);
   const [brightness, setBrightness] = useState<number>(0.7);
   const brightnessRef = useRef<number>(0.7);
+  const initialBrightnessRef = useRef<number | null>(null);
+  const didChangeBrightnessRef = useRef(false);
+  const navigatingToMultiviewRef = useRef(false);
   const panStartValueRef = useRef<number>(0.7);
   const panModeRef = useRef<'brightness' | 'volume' | null>(null);
   const [osdIndicator, setOsdIndicator] = useState<{
@@ -168,8 +172,17 @@ export default function PlayerScreen() {
   const [catchupPrograms, setCatchupPrograms] = useState<CatchupProgram[]>([]);
   const [catchupLoading, setCatchupLoading] = useState(false);
 
+  const hasNativeSystemVolume =
+    (Platform.OS === 'ios' || Platform.OS === 'android') &&
+    Boolean(PrismBgDownload?.setSystemVolume);
+  const isLocalFile = Boolean(
+    nowPlaying?.streamUrl &&
+      (nowPlaying.streamUrl.startsWith('file://') || nowPlaying.streamUrl.startsWith('/'))
+  );
   const isStalkerStream = Boolean(
-    nowPlaying && (activeProfile?.type === 'stalker' || nowPlaying.id.includes('_stk_'))
+    nowPlaying &&
+      !isLocalFile &&
+      (activeProfile?.type === 'stalker' || nowPlaying.id.includes('_stk_'))
   );
   const sourceUrl = isStalkerStream
     ? resolvedStalker?.streamId === nowPlaying?.id
@@ -267,7 +280,7 @@ export default function PlayerScreen() {
       setAltQualities([]);
       return;
     }
-    findAlternativeQualityStreams(nowPlaying)
+    findAlternativeQualityStreams(nowPlaying, unlockedCategoryIds)
       .then((list) => {
         if (!cancelled) setAltQualities(list);
       })
@@ -277,7 +290,7 @@ export default function PlayerScreen() {
     return () => {
       cancelled = true;
     };
-  }, [nowPlaying?.id, nowPlaying?.kind, nowPlaying?.name]);
+  }, [nowPlaying?.id, nowPlaying?.kind, nowPlaying?.name, unlockedCategoryIds]);
 
   // Lazily load Catch-Up EPG programs when drawer opens for tv_archive channels
   useEffect(() => {
@@ -430,7 +443,16 @@ export default function PlayerScreen() {
       ScreenOrientation.unlockAsync().catch(() => {});
     }
     return () => {
-      syncDefaultOrientation();
+      if (!navigatingToMultiviewRef.current) {
+        syncDefaultOrientation();
+      }
+      if (
+        Platform.OS !== 'web' &&
+        didChangeBrightnessRef.current &&
+        initialBrightnessRef.current !== null
+      ) {
+        Brightness.setBrightnessAsync(initialBrightnessRef.current).catch(() => {});
+      }
       persistProgress(
         nowPlayingRef.current,
         progressRef.current.currentTime,
@@ -476,12 +498,23 @@ export default function PlayerScreen() {
     setAudioIdx(undefined);
     setSubIdx(undefined);
     setSubResults([]);
+    lastSeekGuardRef.current = null;
+    setScrubRatio(null);
+    setCatchupPrograms([]);
+    setSubHint(null);
+    setQualityMenuOpen(false);
+    setSleepMenuOpen(false);
+    isHold2xRef.current = false;
   }, [nowPlaying?.id, resumeSeekSec]);
 
   useEffect(() => {
     if (activeEngine === 'AVPlayer') {
       if (isPlaying) avPlayer.play();
       else avPlayer.pause();
+    } else {
+      try {
+        avPlayer.pause();
+      } catch {}
     }
   }, [isPlaying, activeEngine, avPlayer]);
 
@@ -503,8 +536,17 @@ export default function PlayerScreen() {
     Brightness.getBrightnessAsync()
       .then((val) => {
         if (Number.isFinite(val)) {
+          initialBrightnessRef.current = val;
           brightnessRef.current = val;
           setBrightness(val);
+        }
+      })
+      .catch(() => {});
+    PrismBgDownload?.getSystemVolume?.()
+      .then((sysVol) => {
+        if (Number.isFinite(sysVol)) {
+          const clamped = Math.max(0, Math.min(1, sysVol));
+          volumeRef.current = clamped;
         }
       })
       .catch(() => {});
@@ -829,13 +871,18 @@ export default function PlayerScreen() {
         brightnessRef.current = next;
         setBrightness(next);
         if (Platform.OS !== 'web') {
+          didChangeBrightnessRef.current = true;
           Brightness.setBrightnessAsync(next).catch(() => {});
         }
         showOsd('brightness', next);
       } else {
         const next = Math.max(0, Math.min(1.0, panStartValueRef.current + delta));
         volumeRef.current = next;
-        setVolume(next);
+        if (hasNativeSystemVolume) {
+          PrismBgDownload?.setSystemVolume(next).catch(() => {});
+        } else {
+          setVolume(next);
+        }
         showOsd('volume', next);
       }
     })
@@ -844,7 +891,7 @@ export default function PlayerScreen() {
     });
 
   const longPressGesture = Gesture.LongPress()
-    .enabled(!screenLocked && !drawerOpen)
+    .enabled(!screenLocked && !drawerOpen && isSeekableStream)
     .minDuration(350)
     .maxDistance(20)
     .runOnJS(true)
@@ -856,7 +903,7 @@ export default function PlayerScreen() {
     });
 
   const doubleTapGesture = Gesture.Tap()
-    .enabled(!screenLocked && !drawerOpen)
+    .enabled(!screenLocked && !drawerOpen && isSeekableStream)
     .numberOfTaps(2)
     .maxDuration(260)
     .runOnJS(true)
@@ -936,6 +983,9 @@ export default function PlayerScreen() {
           }}
           onStats={(e) => {
             setStreamStats(e.nativeEvent);
+          }}
+          onBuffering={(e) => {
+            setIsBuffering(e.nativeEvent.isBuffering);
           }}
           onTracksLoaded={(e) => {
             setAudioTracks(e.nativeEvent.audioTracks ?? []);
@@ -1187,34 +1237,40 @@ export default function PlayerScreen() {
                 </PrismPressable>
               ) : null}
 
-              <PrismPressable onPress={handleCycleRate} accessibilityLabel="Oynatma Hızı">
-                <LiquidGlassSurface style={styles.fpsPill} interactive>
-                  <Text style={styles.fpsText}>{playbackRate}x</Text>
-                </LiquidGlassSurface>
-              </PrismPressable>
+              {isLandscape && isSeekableStream ? (
+                <PrismPressable onPress={handleCycleRate} accessibilityLabel="Oynatma Hızı">
+                  <LiquidGlassSurface style={styles.fpsPill} interactive>
+                    <Text style={styles.fpsText}>{playbackRate}x</Text>
+                  </LiquidGlassSurface>
+                </PrismPressable>
+              ) : null}
 
-              <PrismPressable onPress={handleCycleSmoothMotion} accessibilityLabel="Akıcı Hareket Modu">
-                <LiquidGlassSurface style={styles.fpsPill} interactive>
-                  <Text style={styles.fpsText}>{fpsBadge}</Text>
-                </LiquidGlassSurface>
-              </PrismPressable>
+              {isLandscape ? (
+                <PrismPressable onPress={handleCycleSmoothMotion} accessibilityLabel="Akıcı Hareket Modu">
+                  <LiquidGlassSurface style={styles.fpsPill} interactive>
+                    <Text style={styles.fpsText}>{fpsBadge}</Text>
+                  </LiquidGlassSurface>
+                </PrismPressable>
+              ) : null}
 
               <LiquidGlassSurface style={styles.topCapsule} interactive>
                 <View style={styles.topCapsuleRow}>
-                  <PrismPressable
-                    style={styles.capsuleIconBtn}
-                    onPress={() => {
-                      Haptics.selectionAsync().catch(() => {});
-                      setNerdStatsOpen((v) => !v);
-                    }}
-                    accessibilityLabel="Yayın Teşhis Bilgisi"
-                  >
-                    <PrismIcon
-                      name="info.circle"
-                      size={16}
-                      color={nerdStatsOpen ? '#D4AF7A' : '#FFFFFF'}
-                    />
-                  </PrismPressable>
+                  {isLandscape ? (
+                    <PrismPressable
+                      style={styles.capsuleIconBtn}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setNerdStatsOpen((v) => !v);
+                      }}
+                      accessibilityLabel="Yayın Teşhis Bilgisi"
+                    >
+                      <PrismIcon
+                        name="info.circle"
+                        size={16}
+                        color={nerdStatsOpen ? '#D4AF7A' : '#FFFFFF'}
+                      />
+                    </PrismPressable>
+                  ) : null}
                   {Platform.OS === 'ios' ? (
                     <View style={styles.capsuleIconBtn}>
                       <VideoAirPlayButton tint="#FFFFFF" style={{ width: 20, height: 20 }} />
@@ -1232,20 +1288,22 @@ export default function PlayerScreen() {
                     <PrismIcon name="pip" size={16} color="#FFFFFF" />
                   </PrismPressable>
 
-                  <PrismPressable
-                    style={styles.capsuleIconBtn}
-                    onPress={() => {
-                      Haptics.selectionAsync().catch(() => {});
-                      setSleepMenuOpen((v) => !v);
-                    }}
-                    accessibilityLabel="Uyku Zamanlayıcısı"
-                  >
-                    <PrismIcon
-                      name={sleepTarget ? 'moon.fill' : 'moon'}
-                      size={16}
-                      color={sleepTarget ? '#D4AF7A' : '#FFFFFF'}
-                    />
-                  </PrismPressable>
+                  {isLandscape ? (
+                    <PrismPressable
+                      style={styles.capsuleIconBtn}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setSleepMenuOpen((v) => !v);
+                      }}
+                      accessibilityLabel="Uyku Zamanlayıcısı"
+                    >
+                      <PrismIcon
+                        name={sleepTarget ? 'moon.fill' : 'moon'}
+                        size={16}
+                        color={sleepTarget ? '#D4AF7A' : '#FFFFFF'}
+                      />
+                    </PrismPressable>
+                  ) : null}
                   <PrismPressable
                     style={styles.capsuleIconBtn}
                     onPress={() => {
@@ -1261,7 +1319,15 @@ export default function PlayerScreen() {
                   </PrismPressable>
                   <PrismPressable
                     style={styles.capsuleIconBtn}
-                    onPress={() => router.push('/multiview')}
+                    onPress={() => {
+                      navigatingToMultiviewRef.current = true;
+                      if (activeEngine === 'AVPlayer') {
+                        try {
+                          avPlayer.pause();
+                        } catch {}
+                      }
+                      router.replace('/multiview');
+                    }}
                   >
                     <PrismIcon name="rectangle.grid.2x2" size={16} color="#FFFFFF" />
                   </PrismPressable>
@@ -1416,11 +1482,13 @@ export default function PlayerScreen() {
 
           {/* Center Liquid Glass Transport Controls */}
           <View style={styles.centerControls} pointerEvents="box-none">
-            <PrismPressable onPress={() => handleSeek(-15)} accessibilityLabel="15 saniye geri">
-              <LiquidGlassSurface style={styles.seekCircle} interactive>
-                <PrismIcon name="gobackward.15" size={20} color="#FFFFFF" />
-              </LiquidGlassSurface>
-            </PrismPressable>
+            {isSeekableStream ? (
+              <PrismPressable onPress={() => handleSeek(-15)} accessibilityLabel="15 saniye geri">
+                <LiquidGlassSurface style={styles.seekCircle} interactive>
+                  <PrismIcon name="gobackward.15" size={20} color="#FFFFFF" />
+                </LiquidGlassSurface>
+              </PrismPressable>
+            ) : null}
 
             <PrismPressable
               onPress={() => {
@@ -1438,11 +1506,13 @@ export default function PlayerScreen() {
               </LiquidGlassSurface>
             </PrismPressable>
 
-            <PrismPressable onPress={() => handleSeek(15)} accessibilityLabel="15 saniye ileri">
-              <LiquidGlassSurface style={styles.seekCircle} interactive>
-                <PrismIcon name="goforward.15" size={20} color="#FFFFFF" />
-              </LiquidGlassSurface>
-            </PrismPressable>
+            {isSeekableStream ? (
+              <PrismPressable onPress={() => handleSeek(15)} accessibilityLabel="15 saniye ileri">
+                <LiquidGlassSurface style={styles.seekCircle} interactive>
+                  <PrismIcon name="goforward.15" size={20} color="#FFFFFF" />
+                </LiquidGlassSurface>
+              </PrismPressable>
+            ) : null}
           </View>
 
           {/* Bottom Floating Liquid Glass Playback Console */}
@@ -1542,7 +1612,11 @@ export default function PlayerScreen() {
           <View
             style={[
               styles.drawerTopRow,
-              { paddingTop: hudTopOffset },
+              {
+                paddingTop: hudTopOffset,
+                paddingLeft: Math.max(insets.left, 16),
+                paddingRight: Math.max(insets.right, 16),
+              },
             ]}
           >
             <PrismPressable onPress={() => setDrawerOpen(false)} accessibilityLabel="Kapat">
@@ -1552,47 +1626,95 @@ export default function PlayerScreen() {
             </PrismPressable>
           </View>
 
-          <LiquidGlassSurface style={styles.drawerSheet} tintColor="rgba(22, 22, 24, 0.85)">
+          <View style={styles.drawerSheet}>
+            <LiquidGlassSurface style={StyleSheet.absoluteFill} tintColor="rgba(22, 22, 24, 0.85)">
+              <View />
+            </LiquidGlassSurface>
             <View style={styles.grabber} />
 
             <ScrollView
               showsVerticalScrollIndicator={false}
               contentContainerStyle={[
                 styles.drawerContent,
-                { paddingBottom: Math.max(insets.bottom + 12, 24) },
+                {
+                  paddingBottom: Math.max(insets.bottom + 12, 24),
+                  paddingLeft: Math.max(insets.left, 16),
+                  paddingRight: Math.max(insets.right, 16),
+                },
               ]}
             >
-              {/* OYNATMA HIZI */}
-              <View style={styles.drawerSection}>
-                <Text style={styles.drawerHeading}>OYNATMA HIZI</Text>
-                <View style={styles.rateRow}>
-                  {PLAYBACK_RATES.map((r) => {
-                    const selected = playbackRate === r;
-                    return (
-                      <PrismPressable
-                        key={r}
-                        style={[styles.rateChip, selected && styles.rateChipActive]}
-                        onPress={() => {
-                          Haptics.selectionAsync().catch(() => {});
-                          setPlaybackRate(r);
-                        }}
+              {/* PORTRE HIZLI ARAÇLAR + AKIŞ MODU */}
+              {!isLandscape ? (
+                <View style={styles.drawerSection}>
+                  <Text style={styles.drawerHeading}>ARAÇLAR & HAREKET MODU</Text>
+                  <View style={styles.rateRow}>
+                    <PrismPressable style={styles.rateChip} onPress={handleCycleSmoothMotion}>
+                      <Text style={styles.rateChipText}>{fpsBadge}</Text>
+                    </PrismPressable>
+                    <PrismPressable
+                      style={[styles.rateChip, nerdStatsOpen && styles.rateChipActive]}
+                      onPress={() => {
+                        setNerdStatsOpen((v) => !v);
+                        setDrawerOpen(false);
+                      }}
+                    >
+                      <Text style={[styles.rateChipText, nerdStatsOpen && styles.rateChipTextActive]}>
+                        Nerd Stats
+                      </Text>
+                    </PrismPressable>
+                    <PrismPressable
+                      style={[styles.rateChip, Boolean(sleepTarget) && styles.rateChipActive]}
+                      onPress={() => {
+                        setSleepMenuOpen(true);
+                        setDrawerOpen(false);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.rateChipText,
+                          Boolean(sleepTarget) && styles.rateChipTextActive,
+                        ]}
                       >
-                        <Text style={[styles.rateChipText, selected && styles.rateChipTextActive]}>
-                          {r}x
-                        </Text>
-                      </PrismPressable>
-                    );
-                  })}
+                        {sleepTarget ? 'Uyku Aktif' : 'Uyku'}
+                      </Text>
+                    </PrismPressable>
+                  </View>
                 </View>
-              </View>
+              ) : null}
+
+              {/* OYNATMA HIZI */}
+              {isSeekableStream ? (
+                <View style={styles.drawerSection}>
+                  <Text style={styles.drawerHeading}>OYNATMA HIZI</Text>
+                  <View style={styles.rateRow}>
+                    {PLAYBACK_RATES.map((r) => {
+                      const selected = playbackRate === r;
+                      return (
+                        <PrismPressable
+                          key={r}
+                          style={[styles.rateChip, selected && styles.rateChipActive]}
+                          onPress={() => {
+                            Haptics.selectionAsync().catch(() => {});
+                            setPlaybackRate(r);
+                          }}
+                        >
+                          <Text style={[styles.rateChipText, selected && styles.rateChipTextActive]}>
+                            {r}x
+                          </Text>
+                        </PrismPressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
 
               {/* SES PARÇASI */}
               <View style={styles.drawerSection}>
                 <Text style={styles.drawerHeading}>SES PARÇASI</Text>
                 {audioTracks.length > 0 ? (
                   <View style={styles.audioGrid}>
-                    {audioTracks.map((trk) => {
-                      const selected = (audioIdx ?? 0) === trk.id;
+                    {audioTracks.map((trk, idx) => {
+                      const selected = audioIdx !== undefined ? audioIdx === trk.id : idx === 0;
                       return (
                         <PrismPressable
                           key={trk.id}
@@ -1717,11 +1839,16 @@ export default function PlayerScreen() {
               <View style={styles.delayBox}>
                 <View>
                   <Text style={styles.delayTitle}>Altyazı Gecikmesi</Text>
-                  <Text style={styles.delaySub}>Senkron ayarı</Text>
+                  <Text style={styles.delaySub}>
+                    {activeEngine === 'VLCKit'
+                      ? 'Senkron ayarı'
+                      : 'Yalnızca VLCKit motorunda geçerlidir'}
+                  </Text>
                 </View>
                 <View style={styles.delayControls}>
                   <PrismPressable
-                    style={styles.delayBtn}
+                    style={[styles.delayBtn, activeEngine !== 'VLCKit' && { opacity: 0.4 }]}
+                    disabled={activeEngine !== 'VLCKit'}
                     onPress={() => setSubtitleDelayMs(subtitleDelayMs - 50)}
                   >
                     <Text style={styles.delayBtnText}>−</Text>
@@ -1730,7 +1857,8 @@ export default function PlayerScreen() {
                     {subtitleDelayMs > 0 ? `+${subtitleDelayMs}` : subtitleDelayMs} ms
                   </Text>
                   <PrismPressable
-                    style={styles.delayBtn}
+                    style={[styles.delayBtn, activeEngine !== 'VLCKit' && { opacity: 0.4 }]}
+                    disabled={activeEngine !== 'VLCKit'}
                     onPress={() => setSubtitleDelayMs(subtitleDelayMs + 50)}
                   >
                     <Text style={styles.delayBtnText}>+</Text>
@@ -1832,7 +1960,7 @@ export default function PlayerScreen() {
                               activeProfile,
                               nowPlaying.remoteId,
                               prog.durationMin,
-                              prog.startTimestamp,
+                              prog.rawStart || prog.startTimestamp,
                               'ts'
                             );
                             const baseId = nowPlaying.id.replace(/_catchup_\d+$/, '');
@@ -1905,7 +2033,7 @@ export default function PlayerScreen() {
                 </View>
               ) : null}
             </ScrollView>
-          </LiquidGlassSurface>
+          </View>
         </View>
       ) : null}
     </View>
@@ -2122,6 +2250,9 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     maxHeight: '78%',
     paddingTop: 10,
+    overflow: 'hidden',
+    borderTopWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   grabber: {
     width: 40,

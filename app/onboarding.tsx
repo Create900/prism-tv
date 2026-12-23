@@ -65,6 +65,8 @@ export default function OnboardingScreen() {
   const [accountInfo, setAccountInfo] = useState<XtreamAccountInfo | null>(null);
   const [syncedCats, setSyncedCats] = useState<Category[]>([]);
   const [syncedProfileId, setSyncedProfileId] = useState<string | null>(null);
+  const [catFilterQuery, setCatFilterQuery] = useState('');
+  const [showAllFilterCats, setShowAllFilterCats] = useState(false);
 
   const finishOnboarding = async () => {
     await refreshProfiles();
@@ -257,6 +259,19 @@ export default function OnboardingScreen() {
               {/* #1C1C1E Inset Rounded Inputs */}
               <View style={styles.inputsStack}>
                 <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>Hesap Adı (isteğe bağlı)</Text>
+                  <TextInput
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="Örn: Ev IPTV"
+                    placeholderTextColor={PRISM_COLORS.textSecondary}
+                    autoCapitalize="words"
+                    autoCorrect={false}
+                    style={styles.inputBox}
+                  />
+                </View>
+
+                <View style={styles.fieldGroup}>
                   <Text style={styles.fieldLabel}>Sunucu URL</Text>
                   <TextInput
                     value={serverUrl}
@@ -372,21 +387,55 @@ export default function OnboardingScreen() {
               <Text style={styles.smartFilterText}>Sadece Türkçe & Popüler Kategorileri Göster</Text>
             </PrismPressable>
 
-            <View style={styles.catGroup}>
-              {syncedCats.slice(0, 25).map((cat, i) => (
-                <View key={cat.id} style={[styles.catRow, i > 0 && styles.catDivider]}>
-                  <Text style={styles.catName} numberOfLines={1}>
-                    {cat.name}
-                  </Text>
-                  <Switch
-                    value={!cat.isHidden}
-                    onValueChange={() => toggleCatHidden(cat)}
-                    trackColor={{ false: PRISM_COLORS.bentoPressed, true: PRISM_COLORS.iosGreen }}
-                    thumbColor="#FFFFFF"
-                  />
-                </View>
-              ))}
-            </View>
+            <TextInput
+              value={catFilterQuery}
+              onChangeText={(txt) => {
+                setCatFilterQuery(txt);
+                setShowAllFilterCats(false);
+              }}
+              placeholder="Kategori ara..."
+              placeholderTextColor={PRISM_COLORS.textSecondary}
+              style={styles.inputBox}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+
+            {(() => {
+              const q = catFilterQuery.trim().toLowerCase();
+              const filtered = q
+                ? syncedCats.filter((c) => c.name.toLowerCase().includes(q))
+                : syncedCats;
+              const visible = showAllFilterCats ? filtered : filtered.slice(0, 40);
+              return (
+                <>
+                  <View style={styles.catGroup}>
+                    {visible.map((cat, i) => (
+                      <View key={cat.id} style={[styles.catRow, i > 0 && styles.catDivider]}>
+                        <Text style={styles.catName} numberOfLines={1}>
+                          {cat.name}
+                        </Text>
+                        <Switch
+                          value={!cat.isHidden}
+                          onValueChange={() => toggleCatHidden(cat)}
+                          trackColor={{ false: PRISM_COLORS.bentoPressed, true: PRISM_COLORS.iosGreen }}
+                          thumbColor="#FFFFFF"
+                        />
+                      </View>
+                    ))}
+                  </View>
+                  {!showAllFilterCats && filtered.length > 40 ? (
+                    <PrismPressable
+                      style={styles.filePickerBtn}
+                      onPress={() => setShowAllFilterCats(true)}
+                    >
+                      <Text style={styles.filePickerText}>
+                        Tümünü Göster ({filtered.length})
+                      </Text>
+                    </PrismPressable>
+                  ) : null}
+                </>
+              );
+            })()}
 
             <PrismPressable style={styles.primaryPill} onPress={finishOnboarding}>
               <Text style={styles.primaryPillText}>İzlemeye Başla</Text>

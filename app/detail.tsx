@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
@@ -20,12 +20,14 @@ import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { getStreamById, getWatchProgressForSeries, getWatchProgressForStream } from '@/db/database';
 import { fetchXtreamSeriesEpisodes, fetchXtreamVodInfo } from '@/providers/xtreamAdapter';
+import { fetchStalkerSeriesEpisodes } from '@/providers/stalkerAdapter';
 import {
   enqueueOfflineDownloads,
   isDownloadQueued,
   isHlsDownloadUrl,
   pauseOfflineDownload,
   removeOfflineDownload,
+  resolveLocalDownloadUri,
   resumeOfflineDownload,
   startOfflineDownload,
 } from '@/services/downloadManager';
@@ -91,17 +93,19 @@ export default function DetailScreen() {
             .catch(() => {});
         }
         const profile = usePrismStore.getState().profiles.find((p) => p.id === activeProfileId) ?? null;
-        if (!stream || !profile || profile.type !== 'xtream' || !stream.remoteId) {
+        if (!stream || !profile || !stream.remoteId) {
           return;
         }
-        if (stream.kind === 'movie') {
+        if (profile.type === 'xtream' && stream.kind === 'movie') {
           const info = await fetchXtreamVodInfo(profile, stream.remoteId);
           if (!cancelled) setVodInfo(info);
-        } else if (stream.kind === 'series') {
+        } else if (stream.kind === 'series' && (profile.type === 'xtream' || profile.type === 'stalker')) {
           setEpLoading(true);
           try {
             const [eps, epProg] = await Promise.all([
-              fetchXtreamSeriesEpisodes(profile, stream.remoteId),
+              profile.type === 'stalker'
+                ? fetchStalkerSeriesEpisodes(profile, stream.remoteId)
+                : fetchXtreamSeriesEpisodes(profile, stream.remoteId),
               getWatchProgressForSeries(stream.id),
             ]);
             if (cancelled) return;
@@ -123,6 +127,20 @@ export default function DetailScreen() {
     };
   }, [targetId, activeProfileId, tmdbApiKey]);
 
+  useFocusEffect(
+    useCallback(() => {
+      if (!targetId) return;
+      getWatchProgressForStream(targetId)
+        .then((wp) => setProgress(wp))
+        .catch(() => {});
+      if (item?.kind === 'series') {
+        getWatchProgressForSeries(item.id)
+          .then((epProg) => setEpProgressMap(epProg))
+          .catch(() => {});
+      }
+    }, [targetId, item?.id, item?.kind])
+  );
+
   const seasons = useMemo(() => {
     const s = new Set<number>();
     episodes.forEach((e) => s.add(e.seasonNum));
@@ -136,25 +154,66 @@ export default function DetailScreen() {
 
   const isFav = item ? favorites.includes(item.id) : false;
 
+  const targetResumeEp = useMemo(() => {
+    if (!item || item.kind !== 'series' || episodes.length === 0) return null;
+    let bestEp: SeriesEpisode | null = null;
+    let bestTime = '';
+    for (const ep of episodes) {
+      const wp = epProgressMap[`${item.id}_ep_${ep.id}`];
+      if (wp && wp.positionSec > 5 && !wp.completed && wp.updatedAt >= bestTime) {
+        bestTime = wp.updatedAt;
+        bestEp = ep;
+      }
+    }
+    return bestEp ?? currentSeasonEps[0] ?? episodes[0] ?? null;
+  }, [item, episodes, currentSeasonEps, epProgressMap]);
+
   const playMainWithSeek = (forceRestart: boolean) => {
     if (!item) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    if (item.kind === 'series' && currentSeasonEps.length > 0) {
-      const firstEp = currentSeasonEps[0];
-      const epStreamId = `${item.id}_ep_${firstEp.id}`;
+    if (item.kind === 'series' && targetResumeEp) {
+      const epStreamId = `${item.id}_ep_${targetResumeEp.id}`;
+      const matchedOffline = downloads.find(
+        (d) =>
+          (d.id === `dl-${item.id}-ep-${targetResumeEp.id}` || d.streamId === epStreamId) &&
+          d.status === 'done' &&
+          Boolean(d.localUri)
+      );
+      const resolvedUrl = matchedOffline
+        ? resolveLocalDownloadUri(matchedOffline.localUri)
+        : targetResumeEp.streamUrl;
+      const isAvFile = /\.(mp4|m4v|mov)(\?|$)/i.test(resolvedUrl);
       const epStream: StreamItem = {
         ...item,
         id: epStreamId,
-        name: `${item.name} · S${firstEp.seasonNum} B${firstEp.episodeNum}`,
-        streamUrl: firstEp.streamUrl,
-        containerExt: firstEp.containerExt,
+        name: `${item.name} · S${targetResumeEp.seasonNum} B${targetResumeEp.episodeNum}`,
+        streamUrl: resolvedUrl,
+        containerExt: targetResumeEp.containerExt,
+        engineHint: matchedOffline ? (isAvFile ? 'AVPlayer' : 'VLCKit') : item.engineHint,
       };
       setNowPlaying(epStream, {
         seekSec: forceRestart ? 0 : (epProgressMap[epStreamId]?.positionSec ?? 0),
         episodeQueue: episodes,
       });
     } else {
-      setNowPlaying(item, { seekSec: forceRestart ? 0 : (progress?.positionSec ?? 0) });
+      const matchedOffline = downloads.find(
+        (d) =>
+          (d.id === `dl-${item.id}` || d.streamId === item.id) &&
+          d.status === 'done' &&
+          Boolean(d.localUri)
+      );
+      const resolvedUrl = matchedOffline
+        ? resolveLocalDownloadUri(matchedOffline.localUri)
+        : item.streamUrl;
+      const isAvFile = /\.(mp4|m4v|mov)(\?|$)/i.test(resolvedUrl);
+      const playItem: StreamItem = matchedOffline
+        ? {
+            ...item,
+            streamUrl: resolvedUrl,
+            engineHint: isAvFile ? 'AVPlayer' : 'VLCKit',
+          }
+        : item;
+      setNowPlaying(playItem, { seekSec: forceRestart ? 0 : (progress?.positionSec ?? 0) });
     }
     router.push('/player');
   };
@@ -180,12 +239,20 @@ export default function DetailScreen() {
           d.status === 'done' &&
           Boolean(d.localUri)
       );
+    const resolvedOfflineUri = matchedOffline
+      ? resolveLocalDownloadUri(matchedOffline.localUri)
+      : null;
     const epStream: StreamItem = {
       ...item,
       id: epStreamId,
       name: `${item.name} · S${ep.seasonNum} B${ep.episodeNum}`,
-      streamUrl: matchedOffline?.localUri || ep.streamUrl,
+      streamUrl: resolvedOfflineUri || ep.streamUrl,
       containerExt: ep.containerExt,
+      engineHint: resolvedOfflineUri
+        ? /\.(mp4|m4v|mov)(\?|$)/i.test(resolvedOfflineUri)
+          ? 'AVPlayer'
+          : 'VLCKit'
+        : item.engineHint,
     };
     setNowPlaying(epStream, {
       seekSec: epProgressMap[epStreamId]?.positionSec ?? 0,
@@ -411,7 +478,7 @@ export default function DetailScreen() {
   const posterUri = item.logoUrl || tmdbMeta?.posterUrl || vodInfo?.backdropUrl || item.backdropUrl;
   const heroBackdropUri = tmdbMeta?.backdropUrl || posterUri;
   const genreText = vodInfo?.genre || item.genre || (item.kind === 'series' ? 'Dizi' : 'Film');
-  const yearText = vodInfo?.year || item.year || tmdbMeta?.releaseYear || '2026';
+  const yearText = vodInfo?.year || item.year || tmdbMeta?.releaseYear || undefined;
   const ratingText = vodInfo?.rating || item.rating || tmdbMeta?.voteAverage;
   const plotText = vodInfo?.plot || item.plot || tmdbMeta?.overview;
 
@@ -500,14 +567,20 @@ export default function DetailScreen() {
                 .filter(Boolean)
                 .join(' • ')}
             </Text>
-            <View style={styles.badgeRow}>
-              <View style={styles.techBadge}>
-                <Text style={styles.techBadgeText}>4K HDR</Text>
+            {vodInfo?.videoCodec || vodInfo?.audioCodec ? (
+              <View style={styles.badgeRow}>
+                {vodInfo?.videoCodec ? (
+                  <View style={styles.techBadge}>
+                    <Text style={styles.techBadgeText}>{vodInfo.videoCodec.toUpperCase()}</Text>
+                  </View>
+                ) : null}
+                {vodInfo?.audioCodec ? (
+                  <View style={styles.techBadge}>
+                    <Text style={styles.techBadgeText}>{vodInfo.audioCodec.toUpperCase()}</Text>
+                  </View>
+                ) : null}
               </View>
-              <View style={styles.techBadge}>
-                <Text style={styles.techBadgeText}>ATMOS</Text>
-              </View>
-            </View>
+            ) : null}
           </View>
         </View>
       </View>
@@ -521,11 +594,11 @@ export default function DetailScreen() {
         ) : null}
         <View style={styles.actionRow}>
           {(() => {
-            const firstEpId =
-              item.kind === 'series' && currentSeasonEps.length > 0
-                ? `${item.id}_ep_${currentSeasonEps[0].id}`
+            const targetEpId =
+              item.kind === 'series' && targetResumeEp
+                ? `${item.id}_ep_${targetResumeEp.id}`
                 : null;
-            const activeProg = firstEpId ? epProgressMap[firstEpId] : progress;
+            const activeProg = targetEpId ? epProgressMap[targetEpId] : progress;
             const canResume = Boolean(
               activeProg && activeProg.positionSec > 5 && !activeProg.completed
             );
@@ -679,9 +752,11 @@ export default function DetailScreen() {
                           <Text style={styles.epTitle} numberOfLines={1}>
                             {ep.episodeNum}. {ep.title}
                           </Text>
-                          <Text style={styles.epMeta} numberOfLines={1}>
-                            {ep.durationLabel || '48 dk'}
-                          </Text>
+                          {ep.durationLabel ? (
+                            <Text style={styles.epMeta} numberOfLines={1}>
+                              {ep.durationLabel}
+                            </Text>
+                          ) : null}
                           {ep.plot ? (
                             <Text style={styles.epPlot} numberOfLines={1}>
                               {ep.plot}

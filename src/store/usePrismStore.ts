@@ -59,11 +59,13 @@ interface PrismStore {
   openSubtitlesApiKey: string;
   tmdbApiKey: string;
   autoDeleteWatchedDownloads: boolean;
+  autoLocalBackupEnabled: boolean;
 
   // Accessibility / Liquid Glass & UI Animations
   reduceTransparency: boolean;
   uiAnimationMode: UiAnimationMode;
   deltaSyncNotice: string | null;
+  hydrationError: string | null;
 
   // Actions
   hydrate: () => Promise<void>;
@@ -71,7 +73,7 @@ interface PrismStore {
   setActiveProfileId: (id: string | null) => Promise<void>;
   bumpCatalogVersion: () => void;
   setDeltaSyncNotice: (msg: string | null) => void;
-  triggerBackgroundDeltaSync: () => Promise<void>;
+  triggerBackgroundDeltaSync: (force?: boolean) => Promise<void>;
   setNowPlaying: (
     item: StreamItem | null,
     opts?: { seekSec?: number; playlist?: StreamItem[]; episodeQueue?: SeriesEpisode[] }
@@ -90,6 +92,7 @@ interface PrismStore {
   setOpenSubtitlesApiKey: (key: string) => void;
   setTmdbApiKey: (key: string) => void;
   toggleAutoDeleteWatchedDownloads: () => void;
+  toggleAutoLocalBackupEnabled: () => void;
   unlockCategory: (catId: string) => void;
   toggleFavorite: (streamId: string) => Promise<void>;
   upsertDownloadState: (item: DownloadItem) => void;
@@ -135,13 +138,16 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   openSubtitlesApiKey: '',
   tmdbApiKey: '',
   autoDeleteWatchedDownloads: false,
+  autoLocalBackupEnabled: true,
   reduceTransparency: false,
   uiAnimationMode: 'subtle',
   deltaSyncNotice: null,
+  hydrationError: null,
 
   hydrate: async () => {
+    set({ hydrationError: null });
     try {
-      const [profiles, favs, dls, savedActiveId, yadif, motion, aspectStr, cachingStr, uiAnim, fmt, ua, osKey, tmdbKey, autoDelStr, reduceTrans] =
+      const [profiles, favs, dls, savedActiveId, yadif, motion, aspectStr, cachingStr, uiAnim, fmt, ua, osKey, tmdbKey, autoDelStr, autoBakStr, reduceTrans] =
         await Promise.all([
           listProfiles(),
           listFavoriteIds(),
@@ -157,6 +163,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
           getPref('openSubtitlesApiKey', ''),
           getPref('tmdbApiKey', ''),
           getPref('autoDeleteWatchedDownloads', '0'),
+          getPref('autoLocalBackupEnabled', '1'),
           Platform.OS === 'ios' && typeof AccessibilityInfo.isReduceTransparencyEnabled === 'function'
             ? AccessibilityInfo.isReduceTransparencyEnabled().catch(() => false)
             : Promise.resolve(false),
@@ -198,6 +205,7 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
           openSubtitlesApiKey: osKey || '',
           tmdbApiKey: tmdbKey || '',
           autoDeleteWatchedDownloads: autoDelStr === '1',
+          autoLocalBackupEnabled: autoBakStr !== '0',
           reduceTransparency: reduceTrans,
           isHydrated: true,
         };
@@ -206,8 +214,12 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
       await syncNativeBackgroundDownloads((id, progress, status, extra) =>
         usePrismStore.getState().updateDownloadProgress(id, progress, status, extra)
       );
-    } catch {
-      set({ isHydrated: true });
+    } catch (err: unknown) {
+      set({
+        hydrationError:
+          err instanceof Error ? err.message : 'Yerel veritabanı açılamadı.',
+        isHydrated: true,
+      });
     }
   },
 
@@ -221,7 +233,14 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
   },
 
   setActiveProfileId: async (id) => {
-    set({ activeProfileId: id, catalogVersion: get().catalogVersion + 1, unlockedCategoryIds: {} });
+    set({
+      activeProfileId: id,
+      catalogVersion: get().catalogVersion + 1,
+      unlockedCategoryIds: {},
+      multiviewIds: [],
+      multiviewAudioIdx: 0,
+      activePlaylist: [],
+    });
     await setPref('activeProfileId', id ?? '');
     scheduleAutoLocalBackup();
   },
@@ -230,11 +249,18 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
 
   setDeltaSyncNotice: (msg) => set({ deltaSyncNotice: msg }),
 
-  triggerBackgroundDeltaSync: async () => {
+  triggerBackgroundDeltaSync: async (force = false) => {
     if (deltaSyncInFlight) return;
     const { activeProfileId, profiles, liveFormat } = get();
     const profile = profiles.find((p) => p.id === activeProfileId);
     if (!profile) return;
+
+    if (!force && profile.lastSyncedAt) {
+      const lastMs = Date.parse(profile.lastSyncedAt);
+      if (Number.isFinite(lastMs) && Date.now() - lastMs < 6 * 60 * 60 * 1000) {
+        return;
+      }
+    }
 
     deltaSyncInFlight = true;
     try {
@@ -353,6 +379,15 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
     const next = !get().autoDeleteWatchedDownloads;
     set({ autoDeleteWatchedDownloads: next });
     setPref('autoDeleteWatchedDownloads', next ? '1' : '0').catch(() => {});
+  },
+
+  toggleAutoLocalBackupEnabled: () => {
+    const next = !get().autoLocalBackupEnabled;
+    set({ autoLocalBackupEnabled: next });
+    setPref('autoLocalBackupEnabled', next ? '1' : '0').catch(() => {});
+    if (next) {
+      scheduleAutoLocalBackup(300);
+    }
   },
 
   unlockCategory: (catId) =>

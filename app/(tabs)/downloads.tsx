@@ -1,9 +1,10 @@
-﻿import React, { useCallback, useMemo, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
@@ -79,6 +80,12 @@ export default function ArchiveTabScreen() {
       refreshDiskAndProgress();
     }, [refreshDiskAndProgress, doneDownloadsCount])
   );
+
+  useEffect(() => {
+    if (downloads.length === 0 && editMode) {
+      setEditMode(false);
+    }
+  }, [downloads.length, editMode]);
 
   const storageSummary = useMemo(() => {
     const used = diskStats.usedBytes > 0 ? formatBytes(diskStats.usedBytes) : '0 MB';
@@ -160,8 +167,9 @@ export default function ArchiveTabScreen() {
     }
 
     if (item.status === 'downloading') {
-      await pauseOfflineDownload(item);
-      updateDownloadProgress(item.id, item.progress, 'paused');
+      await pauseOfflineDownload(item, (id, p, st, extra) =>
+        updateDownloadProgress(id, p, st, extra)
+      );
     } else if (item.status === 'paused') {
       updateDownloadProgress(item.id, item.progress, 'downloading');
       await resumeOfflineDownload(item, (id, p, st, extra) =>
@@ -188,16 +196,38 @@ export default function ArchiveTabScreen() {
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <Text style={styles.largeTitle}>Arşiv</Text>
-          {downloads.length > 0 ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            {downloads.length > 0 ? (
+              <PrismPressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setEditMode((v) => !v);
+                }}
+              >
+                <Text style={styles.editText}>{editMode ? 'Bitti' : 'Düzenle'}</Text>
+              </PrismPressable>
+            ) : null}
             <PrismPressable
               onPress={() => {
                 Haptics.selectionAsync().catch(() => {});
-                setEditMode((v) => !v);
+                router.push('/settings');
               }}
+              accessibilityLabel="Ayarlar"
             >
-              <Text style={styles.editText}>{editMode ? 'Bitti' : 'Düzenle'}</Text>
+              <LiquidGlassSurface
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 17,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                interactive
+              >
+                <PrismIcon name="gearshape" size={16} color="#FFFFFF" />
+              </LiquidGlassSurface>
             </PrismPressable>
-          ) : null}
+          </View>
         </View>
 
         {/* iPhone Depolama Card */}

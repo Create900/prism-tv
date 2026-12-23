@@ -104,6 +104,7 @@ export interface CatchupProgram {
   description?: string;
   startTimestamp: number;
   stopTimestamp: number;
+  rawStart?: string;
   durationMin: number;
   startLabel: string;
   endLabel: string;
@@ -162,6 +163,8 @@ export interface PrismBackupPayload {
     openSubtitlesApiKey: string;
     tmdbApiKey?: string;
     autoDeleteWatchedDownloads?: boolean;
+    networkCachingMs?: number;
+    aspectRatioMode?: AspectRatioMode;
   };
 }
 

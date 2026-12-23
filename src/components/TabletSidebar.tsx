@@ -1,13 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { LiquidGlassSurface } from './LiquidGlassSurface';
 import { PrismIcon, PrismSymbolName } from './PrismIcon';
 import { PrismPressable } from './PrismPressable';
-import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 
 interface SidebarTab {
@@ -44,11 +42,6 @@ export function TabletSidebar() {
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const nowPlaying = usePrismStore((s) => s.nowPlaying);
-  const activeEngine = usePrismStore((s) => s.activeEngine);
-  const isPlaying = usePrismStore((s) => s.isPlaying);
-  const setIsPlaying = usePrismStore((s) => s.setIsPlaying);
-  const setNowPlaying = usePrismStore((s) => s.setNowPlaying);
 
   return (
     <View
@@ -70,7 +63,7 @@ export function TabletSidebar() {
         <PrismPressable
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            router.push('/search');
+            router.navigate('/search');
           }}
           accessibilityLabel="Evrensel Arama"
         >
@@ -93,7 +86,11 @@ export function TabletSidebar() {
                 style={[styles.navItem, active && styles.navItemActive]}
                 onPress={() => {
                   Haptics.selectionAsync().catch(() => {});
-                  router.navigate(t.href);
+                  if (t.href === '/settings') {
+                    router.push('/settings');
+                  } else {
+                    router.navigate(t.href);
+                  }
                 }}
                 accessibilityLabel={t.label}
                 accessibilityState={{ selected: active }}
@@ -115,61 +112,6 @@ export function TabletSidebar() {
           })}
         </View>
       </View>
-
-      {nowPlaying ? (
-        <LiquidGlassSurface style={styles.miniCard} tintColor="rgba(22, 22, 24, 0.85)" interactive>
-          <PrismPressable
-            style={styles.miniHeader}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-              router.push('/player');
-            }}
-          >
-            {nowPlaying.logoUrl || nowPlaying.backdropUrl ? (
-              <Image
-                source={{ uri: nowPlaying.backdropUrl || nowPlaying.logoUrl }}
-                style={styles.miniThumb}
-                contentFit="cover"
-              />
-            ) : (
-              <View style={[styles.miniThumb, styles.miniThumbPlaceholder]}>
-                <PrismIcon name="play.fill" size={14} color={PRISM_COLORS.textSecondary} />
-              </View>
-            )}
-            <View style={styles.miniMeta}>
-              <Text style={styles.miniTitle} numberOfLines={1}>
-                {nowPlaying.name}
-              </Text>
-              <Text style={styles.miniSub} numberOfLines={1}>
-                {activeEngine}
-              </Text>
-            </View>
-          </PrismPressable>
-
-          <View style={styles.miniActions}>
-            <PrismPressable
-              style={styles.miniControlBtn}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setIsPlaying(!isPlaying);
-              }}
-              accessibilityLabel={isPlaying ? 'Duraklat' : 'Oynat'}
-            >
-              <PrismIcon name={isPlaying ? 'pause.fill' : 'play.fill'} size={13} color="#000000" />
-            </PrismPressable>
-            <PrismPressable
-              style={styles.miniCloseBtn}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setNowPlaying(null);
-              }}
-              accessibilityLabel="Mini oynatıcıyı kapat"
-            >
-              <PrismIcon name="xmark" size={13} color={PRISM_COLORS.textSecondary} />
-            </PrismPressable>
-          </View>
-        </LiquidGlassSurface>
-      ) : null}
     </View>
   );
 }

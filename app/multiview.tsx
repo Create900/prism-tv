@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -22,6 +24,7 @@ import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
 import { getStreamsPage } from '@/db/database';
 import { PRISM_COLORS } from '@/theme/prismTheme';
+import { resolveStalkerPlayback } from '@/providers/stalkerAdapter';
 import { StreamItem } from '@/types/iptv';
 
 export default function MultiviewScreen() {
@@ -33,8 +36,15 @@ export default function MultiviewScreen() {
   const isLandscape = screenWidth > screenHeight;
   const [allChannels, setAllChannels] = useState<StreamItem[]>([]);
   const [pickerSlot, setPickerSlot] = useState<number | null>(null);
+  const [pickerQuery, setPickerQuery] = useState('');
+  const [resolvedMap, setResolvedMap] = useState<
+    Record<string, { url: string; headers?: Record<string, string> }>
+  >({});
+  const [tileStatus, setTileStatus] = useState<Record<string, 'loading' | 'playing' | 'error'>>({});
+  const navigatingToPlayerRef = useRef(false);
 
   const {
+    profiles,
     activeProfileId,
     unlockedCategoryIds,
     multiviewIds,
@@ -46,6 +56,8 @@ export default function MultiviewScreen() {
     setMultiviewAudioIdx,
     setNowPlaying,
   } = usePrismStore();
+
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
 
   useEffect(() => {
     if (Platform.OS !== 'web') {
@@ -63,7 +75,9 @@ export default function MultiviewScreen() {
         .catch(() => setAllChannels([]));
     }
     return () => {
-      syncDefaultOrientation();
+      if (!navigatingToPlayerRef.current) {
+        syncDefaultOrientation();
+      }
     };
   }, [activeProfileId, unlockedCategoryIds]);
 
@@ -86,6 +100,38 @@ export default function MultiviewScreen() {
   const activeChannel = pool[safeAudioIdx] ?? pool[0] ?? null;
   const landscapeTileHeight = Math.max(116, Math.floor((screenHeight - insets.top - insets.bottom - 128) / 2));
 
+  useEffect(() => {
+    if (!activeProfile || pool.length === 0) return;
+    let cancelled = false;
+    pool.forEach((ch) => {
+      const isStalker = activeProfile.type === 'stalker' || ch.id.includes('_stk_');
+      if (!isStalker || resolvedMap[ch.id]) return;
+      resolveStalkerPlayback(activeProfile, ch.streamUrl, 'live')
+        .then((res) => {
+          if (!cancelled) {
+            setResolvedMap((prev) => ({
+              ...prev,
+              [ch.id]: { url: res.url, headers: res.headers },
+            }));
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setTileStatus((prev) => ({ ...prev, [ch.id]: 'error' }));
+          }
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pool, activeProfile]);
+
+  const filteredPickerChannels = useMemo(() => {
+    const q = pickerQuery.trim().toLowerCase();
+    if (!q) return allChannels;
+    return allChannels.filter((c) => c.name.toLowerCase().includes(q));
+  }, [allChannels, pickerQuery]);
+
   const fpsLabel =
     smoothMotionMode === 'cinema120'
       ? '120Hz'
@@ -94,11 +140,12 @@ export default function MultiviewScreen() {
         : 'Doğal';
 
   const handleAssignSlot = (ch: StreamItem) => {
-    if (pickerSlot === null) return;
+    if (pickerSlot === null || pickerSlot < 0 || pickerSlot >= pool.length) return;
     const nextIds = pool.map((p) => p.id);
     nextIds[pickerSlot] = ch.id;
     setMultiviewIds(nextIds);
     setPickerSlot(null);
+    setPickerQuery('');
   };
 
   return (
@@ -108,6 +155,8 @@ export default function MultiviewScreen() {
         {
           paddingTop: Math.max(insets.top + 8, 20),
           paddingBottom: Math.max(insets.bottom + 12, 24),
+          paddingLeft: Math.max(insets.left + 8, 14),
+          paddingRight: Math.max(insets.right + 8, 14),
         },
       ]}
     >
@@ -144,6 +193,11 @@ export default function MultiviewScreen() {
         ) : (
           pool.map((ch, idx) => {
             const isActive = safeAudioIdx === idx;
+            const resolved = resolvedMap[ch.id];
+            const isStalker = activeProfile?.type === 'stalker' || ch.id.includes('_stk_');
+            const effectiveUrl = isStalker ? (resolved?.url ?? '') : ch.streamUrl;
+            const effectiveHeaders = resolved?.headers ?? ch.httpHeaders;
+            const status = tileStatus[ch.id] ?? 'loading';
             return (
               <PrismPressable
                 key={ch.id}
@@ -158,19 +212,44 @@ export default function MultiviewScreen() {
                 }}
                 onLongPress={() => setPickerSlot(idx)}
               >
-                <PrismVlcView
-                  style={StyleSheet.absoluteFill}
-                  sourceUrl={ch.streamUrl}
-                  userAgent={userAgent}
-                  aspectRatio="fill"
-                  networkCachingMs={networkCachingMs}
-                  muted={!isActive}
-                />
+                {effectiveUrl ? (
+                  <PrismVlcView
+                    style={StyleSheet.absoluteFill}
+                    sourceUrl={effectiveUrl}
+                    userAgent={userAgent}
+                    httpHeaders={effectiveHeaders}
+                    deinterlaceYadif2x={false}
+                    aspectRatio="fill"
+                    networkCachingMs={networkCachingMs}
+                    muted={!isActive}
+                    onLoad={() => setTileStatus((prev) => ({ ...prev, [ch.id]: 'playing' }))}
+                    onBuffering={(e) =>
+                      setTileStatus((prev) => ({
+                        ...prev,
+                        [ch.id]: e.nativeEvent.isBuffering ? 'loading' : 'playing',
+                      }))
+                    }
+                    onError={() => setTileStatus((prev) => ({ ...prev, [ch.id]: 'error' }))}
+                  />
+                ) : null}
                 <LinearGradient
-                  colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0.12)', 'rgba(0,0,0,0.88)']}
-                  locations={[0, 0.45, 1]}
+                  colors={['rgba(0,0,0,0.42)', 'transparent', 'rgba(0,0,0,0.68)']}
+                  locations={[0, 0.4, 1]}
                   style={StyleSheet.absoluteFill}
+                  pointerEvents="none"
                 />
+
+                {status === 'loading' ? (
+                  <View style={styles.tileCenterOverlay} pointerEvents="none">
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  </View>
+                ) : status === 'error' ? (
+                  <View style={styles.tileCenterOverlay} pointerEvents="none">
+                    <View style={styles.tileErrorPill}>
+                      <Text style={styles.tileErrorText}>Bağlantı Hatası / Limit</Text>
+                    </View>
+                  </View>
+                ) : null}
 
                 <View style={styles.tileTop}>
                   <LiquidGlassSurface style={styles.channelBadge}>
@@ -207,7 +286,10 @@ export default function MultiviewScreen() {
         <View style={styles.bottomRow}>
           <PrismPressable
             style={styles.bottomBtn}
-            onPress={() => setPickerSlot(multiviewAudioIdx)}
+            onPress={() => {
+              setPickerQuery('');
+              setPickerSlot(safeAudioIdx);
+            }}
           >
             <PrismIcon name="arrow.left.arrow.right" size={15} color="#FFFFFF" />
             <Text style={styles.bottomLabel}>Kanal Değiştir</Text>
@@ -218,7 +300,7 @@ export default function MultiviewScreen() {
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
               if (pool.length > 0) {
-                setMultiviewAudioIdx((multiviewAudioIdx + 1) % pool.length);
+                setMultiviewAudioIdx((safeAudioIdx + 1) % pool.length);
               }
             }}
           >
@@ -230,6 +312,7 @@ export default function MultiviewScreen() {
             style={styles.bottomBtn}
             onPress={() => {
               if (!activeChannel) return;
+              navigatingToPlayerRef.current = true;
               setNowPlaying(activeChannel, { playlist: allChannels });
               router.replace('/player');
             }}
@@ -248,7 +331,10 @@ export default function MultiviewScreen() {
         onRequestClose={() => setPickerSlot(null)}
       >
         <View style={styles.modalBackdrop}>
-          <LiquidGlassSurface style={styles.modalCard} tintColor="rgba(22, 22, 24, 0.92)">
+          <View style={styles.modalCard}>
+            <LiquidGlassSurface style={StyleSheet.absoluteFill} tintColor="rgba(22, 22, 24, 0.92)">
+              <View />
+            </LiquidGlassSurface>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 Kare {(pickerSlot ?? 0) + 1} İçin Kanal Seç
@@ -257,8 +343,17 @@ export default function MultiviewScreen() {
                 <PrismIcon name="xmark" size={18} color="#FFFFFF" />
               </PrismPressable>
             </View>
-            <ScrollView style={styles.modalList}>
-              {allChannels.map((ch) => (
+            <TextInput
+              value={pickerQuery}
+              onChangeText={setPickerQuery}
+              placeholder="Kanal ara..."
+              placeholderTextColor={PRISM_COLORS.textSecondary}
+              style={styles.modalSearchInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <ScrollView style={styles.modalList} keyboardShouldPersistTaps="handled">
+              {filteredPickerChannels.map((ch) => (
                 <PrismPressable
                   key={ch.id}
                   style={styles.modalRow}
@@ -271,7 +366,7 @@ export default function MultiviewScreen() {
                 </PrismPressable>
               ))}
             </ScrollView>
-          </LiquidGlassSurface>
+          </View>
         </View>
       </Modal>
     </View>
@@ -446,6 +541,35 @@ const styles = StyleSheet.create({
     maxHeight: '70%',
     padding: 16,
     gap: 12,
+    overflow: 'hidden',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  modalSearchInput: {
+    height: 38,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    color: '#FFFFFF',
+    fontSize: 14,
+  },
+  tileCenterOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tileErrorPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 69, 58, 0.82)',
+  },
+  tileErrorText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '600',
   },
   modalHeader: {
     flexDirection: 'row',

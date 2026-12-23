@@ -1,7 +1,14 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
-import { LiveStreamFormat, PrismBackupPayload, Profile, SmoothMotionMode, UiAnimationMode } from '@/types/iptv';
+import {
+  AspectRatioMode,
+  LiveStreamFormat,
+  PrismBackupPayload,
+  Profile,
+  SmoothMotionMode,
+  UiAnimationMode,
+} from '@/types/iptv';
 import {
   getPref,
   getProfileCredentials,
@@ -79,6 +86,8 @@ async function applyParsedBackup(parsed: PrismBackupPayload): Promise<PrismBacku
       openSubtitlesApiKey: parsed.preferences.openSubtitlesApiKey || '',
       tmdbApiKey: parsed.preferences.tmdbApiKey || '',
       autoDeleteWatchedDownloads: Boolean(parsed.preferences.autoDeleteWatchedDownloads),
+      networkCachingMs: parsed.preferences.networkCachingMs,
+      aspectRatioMode: parsed.preferences.aspectRatioMode,
     },
   });
 
@@ -144,30 +153,58 @@ export function scheduleAutoLocalBackup(delayMs = 2500): void {
   }
   autoBackupTimer = setTimeout(() => {
     autoBackupTimer = null;
-    writeAutoLocalBackupNow().catch(() => {});
+    getPref('autoLocalBackupEnabled', '1')
+      .then((enabled) => {
+        if (enabled === '0') return;
+        return writeAutoLocalBackupNow();
+      })
+      .catch(() => {});
   }, delayMs);
 }
 
 export async function writeAutoLocalBackupNow(): Promise<void> {
   if (!FileSystem.documentDirectory) return;
-  const [profiles, favorites, watchProgress, flags, activeProfileId, userAgent, yadif, motion, uiAnim, fmt, osKey, tmdbKey, autoDel] =
-    await Promise.all([
-      listProfiles(),
-      listFavoriteIds(),
-      listWatchProgress(),
-      listCategoryFlagsForBackup(),
-      getPref('activeProfileId', ''),
-      getPref('userAgent', 'VLC/3.0.20 LibVLC'),
-      getPref('yadif2xEnabled', '0'),
-      getPref('smoothMotionMode', 'smooth60'),
-      getPref('uiAnimationMode', 'subtle'),
-      getPref('liveFormat', 'ts'),
-      getPref('openSubtitlesApiKey', ''),
-      getPref('tmdbApiKey', ''),
-      getPref('autoDeleteWatchedDownloads', '0'),
-    ]);
+  const [
+    profiles,
+    favorites,
+    watchProgress,
+    flags,
+    activeProfileId,
+    userAgent,
+    yadif,
+    motion,
+    uiAnim,
+    fmt,
+    osKey,
+    tmdbKey,
+    autoDel,
+    cachingStr,
+    aspectStr,
+  ] = await Promise.all([
+    listProfiles(),
+    listFavoriteIds(),
+    listWatchProgress(),
+    listCategoryFlagsForBackup(),
+    getPref('activeProfileId', ''),
+    getPref('userAgent', 'VLC/3.0.20 LibVLC'),
+    getPref('yadif2xEnabled', '0'),
+    getPref('smoothMotionMode', 'smooth60'),
+    getPref('uiAnimationMode', 'subtle'),
+    getPref('liveFormat', 'ts'),
+    getPref('openSubtitlesApiKey', ''),
+    getPref('tmdbApiKey', ''),
+    getPref('autoDeleteWatchedDownloads', '0'),
+    getPref('networkCachingMs', '4000'),
+    getPref('aspectRatioMode', 'contain'),
+  ]);
 
   if (profiles.length === 0) return;
+
+  const parsedCaching = Number(cachingStr);
+  const resolvedAspect: AspectRatioMode =
+    aspectStr === 'stretch' || aspectStr === 'contain' || aspectStr === 'fill' || aspectStr === '16:9'
+      ? aspectStr
+      : 'contain';
 
   const backup = await buildBackupPayload({
     profiles,
@@ -185,6 +222,8 @@ export async function writeAutoLocalBackupNow(): Promise<void> {
       openSubtitlesApiKey: osKey || '',
       tmdbApiKey: tmdbKey || '',
       autoDeleteWatchedDownloads: autoDel === '1',
+      networkCachingMs: Number.isFinite(parsedCaching) && parsedCaching > 0 ? parsedCaching : 4000,
+      aspectRatioMode: resolvedAspect,
     },
   });
 
@@ -231,4 +270,9 @@ export async function restoreAutoLocalBackup(): Promise<PrismBackupPayload> {
   });
   const parsed = JSON.parse(raw) as PrismBackupPayload;
   return await applyParsedBackup(parsed);
+}
+
+export async function deleteAutoLocalBackup(): Promise<void> {
+  if (!FileSystem.documentDirectory) return;
+  await FileSystem.deleteAsync(AUTO_BACKUP_FILE, { idempotent: true }).catch(() => {});
 }

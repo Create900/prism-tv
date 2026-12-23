@@ -95,6 +95,9 @@ export interface PrismBgDownloadNative {
   ) => Promise<boolean>;
   cancelBackgroundDownload: (id: string) => Promise<boolean>;
   getAllBackgroundDownloadTasks: () => Promise<BgDownloadTaskSnapshot[]>;
+  ackBackgroundDownloadEvents: (ids: string[]) => Promise<void>;
+  getSystemVolume: () => Promise<number>;
+  setSystemVolume: (level: number) => Promise<boolean>;
   addListener: (
     eventName: 'onDownloadProgress' | 'onDownloadComplete' | 'onDownloadError',
     listener: (event: any) => void

@@ -51,9 +51,12 @@ public final class PrismVlcView: ExpoView {
   private var pendingSubtitleDelayMs: Int = 0
   private var pendingAudioTrackIndex: Int?
   private var pendingSubtitleTrackIndex: Int?
+  private var playbackGeneration: Int = 0
 
   private var hasEmittedLoad: Bool = false
   private var hasEmittedEnded: Bool = false
+  private var isCurrentlyBuffering: Bool = false
+  private var lastTimeChangeAt: TimeInterval = 0
   private var didApplyAspectOnFirstTime: Bool = false
   private var aspectRatioCStr: UnsafeMutablePointer<CChar>?
   private var cropGeometryCStr: UnsafeMutablePointer<CChar>?
@@ -67,6 +70,7 @@ public final class PrismVlcView: ExpoView {
   let onLoad = EventDispatcher()
   let onError = EventDispatcher()
   let onProgress = EventDispatcher()
+  let onBuffering = EventDispatcher()
   let onTracksLoaded = EventDispatcher()
   let onStats = EventDispatcher()
   let onEnded = EventDispatcher()
@@ -121,6 +125,8 @@ public final class PrismVlcView: ExpoView {
   func setSourceUrl(_ url: String) {
     if url != pendingSourceUrl {
       pendingSourceUrl = url
+      pendingAudioTrackIndex = nil
+      pendingSubtitleTrackIndex = nil
       needsPlaybackRestart = true
     }
   }
@@ -203,12 +209,15 @@ public final class PrismVlcView: ExpoView {
   func setMuted(_ muted: Bool) {
     isMutedState = muted
     player?.audio?.isMuted = muted
+    player?.audio?.volume = muted ? 0 : currentVolume
   }
 
   func setVolume(_ volume: Double) {
     let clamped = Int32(max(0, min(100, (volume * 100.0).rounded())))
     currentVolume = clamped
-    player?.audio?.volume = clamped
+    if !isMutedState {
+      player?.audio?.volume = clamped
+    }
   }
 
   func setAspectRatio(_ mode: String) {
@@ -307,14 +316,18 @@ public final class PrismVlcView: ExpoView {
     player?.currentVideoSubTitleDelay = ms * 1000
   }
 
-  func setAudioTrackIndex(_ index: Int) {
+  func setAudioTrackIndex(_ index: Int?) {
     pendingAudioTrackIndex = index
-    player?.currentAudioTrackIndex = Int32(index)
+    if let index {
+      player?.currentAudioTrackIndex = Int32(index)
+    }
   }
 
-  func setSubtitleTrackIndex(_ index: Int) {
+  func setSubtitleTrackIndex(_ index: Int?) {
     pendingSubtitleTrackIndex = index
-    player?.currentVideoSubTitleIndex = Int32(index)
+    if let index {
+      player?.currentVideoSubTitleIndex = Int32(index)
+    }
   }
 
   func seekTo(seconds: Double) {
@@ -353,7 +366,7 @@ public final class PrismVlcView: ExpoView {
 
   private func configureAudioSession() {
     let session = AVAudioSession.sharedInstance()
-    try? session.setCategory(.playback, mode: .moviePlayback, options: [.allowAirPlay])
+    try? session.setCategory(.playback, mode: .moviePlayback)
     try? session.setActive(true)
   }
 
@@ -392,6 +405,9 @@ public final class PrismVlcView: ExpoView {
         if options.contains(.shouldResume), self.wasPlayingBeforeInterruption, !self.isPausedState {
           self.configureAudioSession()
           p.play()
+        } else if self.wasPlayingBeforeInterruption && !self.isPausedState {
+          self.isPausedState = true
+          self.onPausedBySystem([:])
         }
         self.wasPlayingBeforeInterruption = false
       @unknown default:
@@ -417,10 +433,26 @@ public final class PrismVlcView: ExpoView {
 
   // MARK: - Playback Lifecycle
 
+  private func resolveMediaUrl(_ raw: String) -> URL? {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+    if trimmed.hasPrefix("/") {
+      return URL(fileURLWithPath: trimmed)
+    }
+    if let direct = URL(string: trimmed) {
+      return direct
+    }
+    if let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) {
+      return URL(string: encoded)
+    }
+    return nil
+  }
+
   private func startPlayback() {
-    stopPlayer()
     hasEmittedLoad = false
     hasEmittedEnded = false
+    isCurrentlyBuffering = false
+    lastTimeChangeAt = 0
     didApplyAspectOnFirstTime = false
     lastReportedAudioCount = 0
     lastReportedSubCount = 0
@@ -429,7 +461,26 @@ public final class PrismVlcView: ExpoView {
     lastDisplayedPictures = 0
     lastDisplayedTime = 0
 
-    guard let mediaURL = URL(string: currentUrl) else {
+    playbackGeneration += 1
+    let gen = playbackGeneration
+
+    let oldPlayer = player
+    delegateProxy = nil
+    player = nil
+    oldPlayer?.delegate = nil
+    oldPlayer?.drawable = nil
+
+    PrismVlcView.stopQueue.async {
+      oldPlayer?.stop()
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self, self.playbackGeneration == gen else { return }
+        self.beginNewPlayerInstance()
+      }
+    }
+  }
+
+  private func beginNewPlayerInstance() {
+    guard let mediaURL = resolveMediaUrl(currentUrl) else {
       onError(["message": "Geçersiz yayın adresi: \(currentUrl)"])
       return
     }
@@ -461,7 +512,6 @@ public final class PrismVlcView: ExpoView {
     } else if smoothMotionMode == "cinema120" {
       options.append("--avcodec-skip-frame=0")
       options.append("--avcodec-skip-idct=0")
-      options.append("--clock-synchro=0")
     }
 
     let proxy = VlcDelegateProxy(owner: self)
@@ -494,7 +544,7 @@ public final class PrismVlcView: ExpoView {
 
     vlcPlayer.media = media
     vlcPlayer.audio?.isMuted = isMutedState
-    vlcPlayer.audio?.volume = currentVolume
+    vlcPlayer.audio?.volume = isMutedState ? 0 : currentVolume
     vlcPlayer.rate = currentPlaybackRate
     if pendingSubtitleDelayMs != 0 {
       vlcPlayer.currentVideoSubTitleDelay = pendingSubtitleDelayMs * 1000
@@ -504,16 +554,18 @@ public final class PrismVlcView: ExpoView {
     if !isPausedState {
       vlcPlayer.play()
       vlcPlayer.audio?.isMuted = isMutedState
+      vlcPlayer.audio?.volume = isMutedState ? 0 : currentVolume
     }
   }
 
   private func applyPendingSubtitle() {
-    guard let p = player, let uri = pendingSubtitleUri, let subURL = URL(string: uri) else { return }
+    guard let p = player, let uri = pendingSubtitleUri, let subURL = resolveMediaUrl(uri) else { return }
     p.addPlaybackSlave(subURL, type: .subtitle, enforce: true)
     pendingSubtitleUri = nil
   }
 
   private func stopPlayer() {
+    playbackGeneration += 1
     delegateProxy = nil
     guard let p = player else { return }
     player = nil
@@ -529,7 +581,19 @@ public final class PrismVlcView: ExpoView {
   fileprivate func handlePlayerStateChanged() {
     guard let p = player else { return }
     switch p.state {
+    case .opening, .buffering:
+      let now = Date().timeIntervalSince1970
+      if !hasEmittedLoad || (now - lastTimeChangeAt > 1.2) {
+        if !isCurrentlyBuffering {
+          isCurrentlyBuffering = true
+          onBuffering(["isBuffering": true, "buffering": 0.0])
+        }
+      }
     case .playing:
+      if isCurrentlyBuffering {
+        isCurrentlyBuffering = false
+        onBuffering(["isBuffering": false, "buffering": 100.0])
+      }
       if !hasEmittedLoad {
         hasEmittedLoad = true
         onLoad(["engine": "VLCKit", "yadif2x": deinterlaceYadif2x])
@@ -541,7 +605,7 @@ public final class PrismVlcView: ExpoView {
         p.currentVideoSubTitleDelay = pendingSubtitleDelayMs * 1000
       }
       p.audio?.isMuted = isMutedState
-      p.audio?.volume = currentVolume
+      p.audio?.volume = isMutedState ? 0 : currentVolume
       if p.rate != currentPlaybackRate {
         p.rate = currentPlaybackRate
       }
@@ -556,11 +620,18 @@ public final class PrismVlcView: ExpoView {
       emitTracksIfReady()
       emitStatsIfReady(force: true)
     case .ended:
+      isCurrentlyBuffering = false
       if !hasEmittedEnded {
         hasEmittedEnded = true
         onEnded([:])
       }
+    case .stopped:
+      isCurrentlyBuffering = false
+      if !isPausedState && !hasEmittedEnded && player != nil {
+        onError(["message": "Yayın bağlantısı kesildi."])
+      }
     case .error:
+      isCurrentlyBuffering = false
       onError(["message": "VLCKit yayın bağlantısını açamadı."])
     default:
       break
@@ -570,6 +641,12 @@ public final class PrismVlcView: ExpoView {
   fileprivate func handlePlayerTimeChanged() {
     let now = Date().timeIntervalSince1970
     guard let p = player else { return }
+
+    lastTimeChangeAt = now
+    if isCurrentlyBuffering {
+      isCurrentlyBuffering = false
+      onBuffering(["isBuffering": false, "buffering": 100.0])
+    }
 
     if !hasEmittedLoad {
       hasEmittedLoad = true

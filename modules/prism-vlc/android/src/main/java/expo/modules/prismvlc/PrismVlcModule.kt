@@ -1,5 +1,7 @@
 package expo.modules.prismvlc
 
+import android.content.Context
+import android.media.AudioManager
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -28,6 +30,27 @@ class PrismVlcModule : Module() {
 
     AsyncFunction("getAllBackgroundDownloadTasks") {
       emptyList<Map<String, Any>>()
+    }
+
+    AsyncFunction("ackBackgroundDownloadEvents") { _: List<String> ->
+      // No-op on Android
+    }
+
+    AsyncFunction("getSystemVolume") {
+      val ctx = appContext.reactContext ?: return@AsyncFunction 1.0
+      val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@AsyncFunction 1.0
+      val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+      val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+      current.toDouble() / max.toDouble()
+    }
+
+    AsyncFunction("setSystemVolume") { level: Double ->
+      val ctx = appContext.reactContext ?: return@AsyncFunction false
+      val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@AsyncFunction false
+      val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+      val target = (level.coerceIn(0.0, 1.0) * max).toInt()
+      am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+      true
     }
 
     View(PrismVlcView::class) {

@@ -50,7 +50,61 @@ export interface PrismVlcViewRef {
   takeSnapshot: (path: string) => Promise<boolean>;
 }
 
-export const PrismBgDownload = null;
+export interface BgDownloadProgressEvent {
+  id: string;
+  bytesWritten: number;
+  totalBytesExpected: number;
+  progress: number;
+}
+
+export interface BgDownloadCompleteEvent {
+  id: string;
+  localUri: string;
+  bytesWritten: number;
+}
+
+export interface BgDownloadErrorEvent {
+  id: string;
+  error: string;
+}
+
+export interface BgDownloadTaskSnapshot {
+  id: string;
+  status: 'downloading' | 'paused' | 'done' | 'error';
+  bytesWritten: number;
+  totalBytesExpected: number;
+  progress: number;
+  localUri: string;
+  error: string;
+}
+
+export interface PrismBgDownloadNative {
+  startBackgroundDownload: (
+    id: string,
+    url: string,
+    destPath: string,
+    headers?: Record<string, string>
+  ) => Promise<boolean>;
+  pauseBackgroundDownload: (id: string) => Promise<string | null>;
+  resumeBackgroundDownload: (
+    id: string,
+    resumeDataBase64: string | null,
+    url: string,
+    destPath: string,
+    headers?: Record<string, string>
+  ) => Promise<boolean>;
+  cancelBackgroundDownload: (id: string) => Promise<boolean>;
+  getAllBackgroundDownloadTasks: () => Promise<BgDownloadTaskSnapshot[]>;
+  ackBackgroundDownloadEvents: (ids: string[]) => Promise<void>;
+  getSystemVolume: () => Promise<number>;
+  setSystemVolume: (level: number) => Promise<boolean>;
+  addListener: (
+    eventName: 'onDownloadProgress' | 'onDownloadComplete' | 'onDownloadError',
+    listener: (event: any) => void
+  ) => { remove: () => void };
+}
+
+export const PrismBgDownload: PrismBgDownloadNative | null = null;
 export const isNativeVlcAvailable = false;
 
 export const PrismVlcView = React.forwardRef<PrismVlcViewRef, PrismVlcViewProps>(

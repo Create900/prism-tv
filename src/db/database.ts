@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import * as SecureStore from 'expo-secure-store';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
   Category,
   ContentKind,
@@ -383,18 +384,63 @@ export async function listProfiles(): Promise<Profile[]> {
   return results;
 }
 
+function resolveLocalFileUriForCleanup(uri: string, folderMarker: string): string {
+  if (!uri || !FileSystem.documentDirectory) return uri;
+  const idx = uri.indexOf(folderMarker);
+  if (idx >= 0) {
+    return `${FileSystem.documentDirectory}${uri.slice(idx)}`;
+  }
+  return uri;
+}
+
 export async function deleteProfileAndData(profileId: string): Promise<void> {
   const db = await getDatabase();
+  const epRootExpr =
+    "(CASE WHEN instr(stream_id, '_ep_') > 0 THEN substr(stream_id, 1, instr(stream_id, '_ep_') - 1) ELSE stream_id END)";
+  const dlRows = await db.getAllAsync<{ local_uri: string }>(
+    `SELECT local_uri FROM downloads WHERE ${epRootExpr} IN (SELECT id FROM streams WHERE profile_id = ?)`,
+    [profileId]
+  );
+  const profileRow = await db.getFirstAsync<{ server_url: string }>(
+    'SELECT server_url FROM profiles WHERE id = ?',
+    [profileId]
+  );
+
   await runSerializedTransaction(db, async () => {
-    await db.runAsync('DELETE FROM favorites WHERE stream_id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
-    await db.runAsync('DELETE FROM watch_progress WHERE stream_id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
-    await db.runAsync('DELETE FROM downloads WHERE stream_id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
+    await db.runAsync(
+      `DELETE FROM favorites WHERE ${epRootExpr} IN (SELECT id FROM streams WHERE profile_id = ?)`,
+      [profileId]
+    );
+    await db.runAsync(
+      `DELETE FROM watch_progress WHERE ${epRootExpr} IN (SELECT id FROM streams WHERE profile_id = ?)`,
+      [profileId]
+    );
+    await db.runAsync(
+      `DELETE FROM downloads WHERE ${epRootExpr} IN (SELECT id FROM streams WHERE profile_id = ?)`,
+      [profileId]
+    );
+    await db.runAsync(
+      'DELETE FROM tmdb_cache WHERE stream_id IN (SELECT id FROM streams WHERE profile_id = ?)',
+      [profileId]
+    );
     await db.runAsync('DELETE FROM streams_fts WHERE id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
     await db.runAsync('DELETE FROM streams WHERE profile_id = ?', [profileId]);
     await db.runAsync('DELETE FROM categories WHERE profile_id = ?', [profileId]);
     await db.runAsync('DELETE FROM profiles WHERE id = ?', [profileId]);
   });
+
   await SecureStore.deleteItemAsync(`prism_creds_${profileId}`).catch(() => {});
+  for (const row of dlRows) {
+    if (row.local_uri) {
+      const target = resolveLocalFileUriForCleanup(row.local_uri, 'prism_downloads/');
+      await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
+    }
+  }
+  const srv = profileRow?.server_url || '';
+  if (srv.startsWith('file://') && srv.includes('playlists/')) {
+    const playlistTarget = resolveLocalFileUriForCleanup(srv, 'playlists/');
+    await FileSystem.deleteAsync(playlistTarget, { idempotent: true }).catch(() => {});
+  }
 }
 
 /**
@@ -442,15 +488,15 @@ export async function saveCatalogBatch(
   for (const oc of oldCats) {
     flagMap.set(oc.id, { isHidden: oc.is_hidden === 1, isLocked: oc.is_locked === 1 });
   }
-  let hadPendingBackupFlags = false;
+  let pendingHidden: string[] = [];
+  let pendingLocked: string[] = [];
   try {
     const pendingHiddenRaw = await getPref('pendingBackupHiddenCatIds', '[]');
     const pendingLockedRaw = await getPref('pendingBackupLockedCatIds', '[]');
-    const pendingHidden = JSON.parse(pendingHiddenRaw) as string[];
-    const pendingLocked = JSON.parse(pendingLockedRaw) as string[];
-    if (pendingHidden.length > 0 || pendingLocked.length > 0) {
-      hadPendingBackupFlags = true;
-    }
+    const parsedHidden = JSON.parse(pendingHiddenRaw);
+    const parsedLocked = JSON.parse(pendingLockedRaw);
+    pendingHidden = Array.isArray(parsedHidden) ? parsedHidden : [];
+    pendingLocked = Array.isArray(parsedLocked) ? parsedLocked : [];
     for (const id of pendingHidden) {
       const cur = flagMap.get(id) ?? { isHidden: false, isLocked: false };
       flagMap.set(id, { ...cur, isHidden: true });
@@ -462,6 +508,14 @@ export async function saveCatalogBatch(
   } catch {
     // ignore malformed pending backup category flags
   }
+  const syncedCatIds = new Set(categories.map((c) => c.id));
+  const profileCatPrefix = `${profileId}_`;
+  const remainingHidden = pendingHidden.filter(
+    (id) => !syncedCatIds.has(id) && !id.startsWith(profileCatPrefix)
+  );
+  const remainingLocked = pendingLocked.filter(
+    (id) => !syncedCatIds.has(id) && !id.startsWith(profileCatPrefix)
+  );
 
   await runSerializedTransaction(db, async () => {
     await db.runAsync('DELETE FROM streams_fts WHERE id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
@@ -534,8 +588,25 @@ export async function saveCatalogBatch(
       );
     }
 
-    if (hadPendingBackupFlags) {
-      await db.runAsync("DELETE FROM app_prefs WHERE key IN ('pendingBackupHiddenCatIds', 'pendingBackupLockedCatIds')");
+    if (pendingHidden.length > 0) {
+      if (remainingHidden.length > 0) {
+        await db.runAsync('INSERT OR REPLACE INTO app_prefs (key, value) VALUES (?, ?)', [
+          'pendingBackupHiddenCatIds',
+          JSON.stringify(remainingHidden),
+        ]);
+      } else {
+        await db.runAsync("DELETE FROM app_prefs WHERE key = 'pendingBackupHiddenCatIds'");
+      }
+    }
+    if (pendingLocked.length > 0) {
+      if (remainingLocked.length > 0) {
+        await db.runAsync('INSERT OR REPLACE INTO app_prefs (key, value) VALUES (?, ?)', [
+          'pendingBackupLockedCatIds',
+          JSON.stringify(remainingLocked),
+        ]);
+      } else {
+        await db.runAsync("DELETE FROM app_prefs WHERE key = 'pendingBackupLockedCatIds'");
+      }
     }
 
     // Populate FTS5 index in a single blazing-fast SQL statement with Turkish İ/ı normalization
@@ -645,12 +716,34 @@ export async function bulkSetCategoriesHidden(
   });
 }
 
+const SPOR_KEYWORDS = ['spor', 'sport', 'bein', 'tivibu', 'nba', 'f1', 'euro', 'exxen', 'tabii'];
+const SINEMA_KEYWORDS = ['sinema', 'film', 'movie', 'cinema', 'dizi', 'fx', 'hbo', 'belgesel', 'tv1000'];
+
+function buildKeywordFilterClause(keywordFilter?: 'spor' | 'sinema'): {
+  clause: string;
+  params: SQLite.SQLiteBindValue[];
+} {
+  if (!keywordFilter) return { clause: '', params: [] };
+  const keywords = keywordFilter === 'spor' ? SPOR_KEYWORDS : SINEMA_KEYWORDS;
+  const normCol = (col: string) =>
+    `REPLACE(REPLACE(REPLACE(LOWER(COALESCE(${col}, '')), 'İ', 'i'), 'ı', 'i'), 'I', 'i')`;
+  const parts: string[] = [];
+  const params: SQLite.SQLiteBindValue[] = [];
+  for (const kw of keywords) {
+    const pattern = `%${kw}%`;
+    parts.push(`${normCol('s.name')} LIKE ? OR ${normCol('c.name')} LIKE ? OR ${normCol('s.genre')} LIKE ?`);
+    params.push(pattern, pattern, pattern);
+  }
+  return { clause: `AND (${parts.join(' OR ')})`, params };
+}
+
 export async function getStreamsPage(opts: {
   profileId: string;
   kind: ContentKind;
   categoryId?: string;
   unlockedIds?: Record<string, boolean>;
   onlyFavorites?: boolean;
+  keywordFilter?: 'spor' | 'sinema';
   limit?: number;
   offset?: number;
 }): Promise<StreamItem[]> {
@@ -658,6 +751,7 @@ export async function getStreamsPage(opts: {
   const limit = opts.limit ?? 90;
   const offset = opts.offset ?? 0;
   const lock = buildLockClause(opts.unlockedIds);
+  const kw = buildKeywordFilterClause(opts.keywordFilter);
 
   if (opts.onlyFavorites) {
     const rows = await db.getAllAsync<StreamRow>(
@@ -668,9 +762,10 @@ export async function getStreamsPage(opts: {
          AND (s.is_dead IS NULL OR s.is_dead = 0)
          AND (c.is_hidden IS NULL OR c.is_hidden = 0)
          ${lock.clause}
+         ${kw.clause}
        ORDER BY f.created_at DESC, s.rowid ASC
        LIMIT ? OFFSET ?`,
-      [opts.profileId, opts.kind, ...lock.params, limit, offset]
+      [opts.profileId, opts.kind, ...lock.params, ...kw.params, limit, offset]
     );
     return rows.map(mapStreamRow);
   }
@@ -683,9 +778,10 @@ export async function getStreamsPage(opts: {
          AND (s.is_dead IS NULL OR s.is_dead = 0)
          AND (c.is_hidden IS NULL OR c.is_hidden = 0)
          ${lock.clause}
+         ${kw.clause}
        ORDER BY s.rowid ASC
        LIMIT ? OFFSET ?`,
-      [opts.profileId, opts.kind, opts.categoryId, ...lock.params, limit, offset]
+      [opts.profileId, opts.kind, opts.categoryId, ...lock.params, ...kw.params, limit, offset]
     );
     return rows.map(mapStreamRow);
   }
@@ -698,9 +794,10 @@ export async function getStreamsPage(opts: {
        AND (s.is_dead IS NULL OR s.is_dead = 0)
        AND (c.is_hidden IS NULL OR c.is_hidden = 0)
        ${lock.clause}
+       ${kw.clause}
      ORDER BY s.rowid ASC
      LIMIT ? OFFSET ?`,
-    [opts.profileId, opts.kind, ...lock.params, limit, offset]
+    [opts.profileId, opts.kind, ...lock.params, ...kw.params, limit, offset]
   );
   return rows.map(mapStreamRow);
 }
@@ -899,6 +996,15 @@ export async function restoreBackupCollections(data: {
       ['tmdbApiKey', data.preferences.tmdbApiKey || ''],
       ['autoDeleteWatchedDownloads', data.preferences.autoDeleteWatchedDownloads ? '1' : '0'],
     ];
+    if (
+      typeof data.preferences.networkCachingMs === 'number' &&
+      Number.isFinite(data.preferences.networkCachingMs)
+    ) {
+      prefPairs.push(['networkCachingMs', String(data.preferences.networkCachingMs)]);
+    }
+    if (data.preferences.aspectRatioMode) {
+      prefPairs.push(['aspectRatioMode', data.preferences.aspectRatioMode]);
+    }
     if (data.activeProfileId) {
       prefPairs.push(['activeProfileId', data.activeProfileId]);
     }
@@ -1050,7 +1156,10 @@ export async function updateXtreamLiveFormat(liveFormat: LiveStreamFormat): Prom
  * Finds alternative quality streams (4K, FHD, HD, HEVC, etc.) for a live channel
  * by normalizing its root name and matching via FTS5 within the same profile.
  */
-export async function findAlternativeQualityStreams(stream: StreamItem): Promise<StreamItem[]> {
+export async function findAlternativeQualityStreams(
+  stream: StreamItem,
+  unlockedIds?: Record<string, boolean>
+): Promise<StreamItem[]> {
   if (stream.kind !== 'live' || !stream.profileId || stream.profileId === 'offline') {
     return [];
   }
@@ -1059,16 +1168,21 @@ export async function findAlternativeQualityStreams(stream: StreamItem): Promise
   if (!targetRoot || tokens.length === 0) return [];
 
   const ftsQuery = tokens.map((t) => `"${t}"*`).join(' ');
+  const lock = buildLockClause(unlockedIds);
   const db = await getDatabase();
   try {
     const rows = await db.getAllAsync<StreamRow>(
       `SELECT s.* FROM streams_fts f
        INNER JOIN streams s ON s.id = f.id
+       LEFT JOIN categories c ON c.id = s.category_id
        WHERE streams_fts MATCH ?
          AND s.profile_id = ?
          AND s.kind = 'live'
+         AND (s.is_dead IS NULL OR s.is_dead = 0)
+         AND (c.is_hidden IS NULL OR c.is_hidden = 0)
+         ${lock.clause}
        LIMIT 60`,
-      [ftsQuery, stream.profileId]
+      [ftsQuery, stream.profileId, ...lock.params]
     );
     const matched = rows
       .map(mapStreamRow)

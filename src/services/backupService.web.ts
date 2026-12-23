@@ -61,3 +61,5 @@ export async function getAutoLocalBackupInfo(): Promise<{
 export async function restoreAutoLocalBackup(): Promise<PrismBackupPayload> {
   throw new Error('Otomatik yerel yedek yalnızca iOS cihazda desteklenir.');
 }
+
+export async function deleteAutoLocalBackup(): Promise<void> {}

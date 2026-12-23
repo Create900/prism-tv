@@ -1,6 +1,11 @@
+import AVFoundation
 import ExpoModulesCore
+import MediaPlayer
+import UIKit
 
 public final class PrismVlcModule: Module {
+  private var hiddenVolumeView: MPVolumeView?
+
   public func definition() -> ModuleDefinition {
     Name("PrismVlc")
 
@@ -14,6 +19,10 @@ public final class PrismVlcModule: Module {
 
     OnDestroy {
       PrismBgDownloader.shared.setEventHandler(nil)
+      DispatchQueue.main.async { [weak self] in
+        self?.hiddenVolumeView?.removeFromSuperview()
+        self?.hiddenVolumeView = nil
+      }
     }
 
     AsyncFunction("startBackgroundDownload") { (id: String, url: String, destPath: String, headers: [String: String]?) -> Bool in
@@ -48,8 +57,49 @@ public final class PrismVlcModule: Module {
       }
     }
 
+    AsyncFunction("ackBackgroundDownloadEvents") { (ids: [String]) in
+      PrismBgDownloader.shared.ackPersistedEvents(ids: ids)
+    }
+
+    AsyncFunction("getSystemVolume") { () -> Double in
+      return Double(AVAudioSession.sharedInstance().outputVolume)
+    }.runOnQueue(.main)
+
+    AsyncFunction("setSystemVolume") { (level: Double) -> Bool in
+      let clamped = Float(max(0.0, min(1.0, level)))
+      let windowScene = UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+        .first(where: { $0.activationState == .foregroundActive })
+        ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+      guard let window = windowScene?.windows.first(where: { $0.isKeyWindow }) ?? windowScene?.windows.first else {
+        return false
+      }
+      let volumeView: MPVolumeView
+      if let existing = self.hiddenVolumeView {
+        volumeView = existing
+      } else {
+        let created = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 1, height: 1))
+        created.alpha = 0.01
+        self.hiddenVolumeView = created
+        volumeView = created
+      }
+      if volumeView.superview == nil {
+        window.addSubview(volumeView)
+      }
+      var updated = false
+      for subview in volumeView.subviews {
+        if let slider = subview as? UISlider {
+          slider.setValue(clamped, animated: false)
+          slider.sendActions(for: .valueChanged)
+          updated = true
+          break
+        }
+      }
+      return updated
+    }.runOnQueue(.main)
+
     View(PrismVlcView.self) {
-      Events("onLoad", "onError", "onProgress", "onTracksLoaded", "onStats", "onEnded", "onPausedBySystem")
+      Events("onLoad", "onError", "onProgress", "onBuffering", "onTracksLoaded", "onStats", "onEnded", "onPausedBySystem")
 
       Prop("sourceUrl") { (view: PrismVlcView, url: String) in
         view.setSourceUrl(url)
@@ -99,11 +149,11 @@ public final class PrismVlcModule: Module {
         view.setSubtitleDelayMs(delayMs)
       }
 
-      Prop("audioTrackIndex") { (view: PrismVlcView, index: Int) in
+      Prop("audioTrackIndex") { (view: PrismVlcView, index: Int?) in
         view.setAudioTrackIndex(index)
       }
 
-      Prop("subtitleTrackIndex") { (view: PrismVlcView, index: Int) in
+      Prop("subtitleTrackIndex") { (view: PrismVlcView, index: Int?) in
         view.setSubtitleTrackIndex(index)
       }
 

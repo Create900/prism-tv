@@ -106,3 +106,35 @@ export async function getOfflineStorageStats(
     totalBytes,
   };
 }
+
+export function isDownloadQueued(_id: string): boolean {
+  return false;
+}
+
+export async function enqueueOfflineDownloads(
+  _items: DownloadItem[],
+  _existing: DownloadItem[],
+  _onProgress: DownloadProgressCallback,
+  _onQueued?: (item: DownloadItem) => void
+): Promise<{ queued: number; skipped: number }> {
+  return { queued: 0, skipped: _items.length };
+}
+
+export async function cleanupWatchedOfflineDownload(
+  _streamId: string,
+  _progressRatio: number,
+  _downloads: DownloadItem[],
+  _onRemoved?: (id: string) => void
+): Promise<boolean> {
+  return false;
+}
+
+export async function cleanupAllWatchedOfflineDownloads(
+  _downloads: DownloadItem[],
+  _getProgress: (
+    streamId: string
+  ) => Promise<{ positionSec: number; durationSec: number; completed: boolean } | null>,
+  _onRemoved?: (id: string) => void
+): Promise<number> {
+  return 0;
+}

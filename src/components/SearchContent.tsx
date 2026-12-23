@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -17,7 +17,7 @@ import { LiquidGlassSurface } from '@/components/LiquidGlassSurface';
 import { PrismIcon } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
-import { searchStreamsFTS } from '@/db/database';
+import { getPref, searchStreamsFTS, setPref } from '@/db/database';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 import { StreamItem } from '@/types/iptv';
 
@@ -30,29 +30,44 @@ const FILTER_PILLS: Array<{ key: SearchFilter; label: string }> = [
   { key: 'series', label: 'Diziler' },
 ];
 
-export default function SearchScreen() {
+export interface SearchContentProps {
+  isTab?: boolean;
+}
+
+export function SearchContent({ isTab = false }: SearchContentProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<SearchFilter>('all');
-  const [recentQueries, setRecentQueries] = useState<string[]>([
-    'Dune',
-    'TRT 1',
-    'Severance',
-  ]);
+  const [recentQueries, setRecentQueries] = useState<string[]>([]);
   const [results, setResults] = useState<StreamItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const searchSeqRef = useRef(0);
 
   const setNowPlaying = usePrismStore((s) => s.setNowPlaying);
   const activeProfileId = usePrismStore((s) => s.activeProfileId);
   const unlockedCategoryIds = usePrismStore((s) => s.unlockedCategoryIds);
 
   useEffect(() => {
+    getPref('recentSearches', '[]')
+      .then((raw) => {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setRecentQueries(parsed.filter((x): x is string => typeof x === 'string'));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     const q = query.trim();
     if (!q || !activeProfileId) {
+      searchSeqRef.current++;
       setResults([]);
+      setLoading(false);
       return;
     }
+    const seq = ++searchSeqRef.current;
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
@@ -61,11 +76,12 @@ export default function SearchScreen() {
           unlockedIds: unlockedCategoryIds,
           limit: 60,
         });
+        if (seq !== searchSeqRef.current) return;
         setResults(rows);
       } catch {
-        setResults([]);
+        if (seq === searchSeqRef.current) setResults([]);
       } finally {
-        setLoading(false);
+        if (seq === searchSeqRef.current) setLoading(false);
       }
     }, 150);
     return () => clearTimeout(timer);
@@ -89,7 +105,11 @@ export default function SearchScreen() {
   const recordSearch = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    setRecentQueries((prev) => [trimmed, ...prev.filter((x) => x !== trimmed)].slice(0, 6));
+    setRecentQueries((prev) => {
+      const next = [trimmed, ...prev.filter((x) => x !== trimmed)].slice(0, 6);
+      setPref('recentSearches', JSON.stringify(next)).catch(() => {});
+      return next;
+    });
   };
 
   return (
@@ -110,7 +130,7 @@ export default function SearchScreen() {
                 placeholder="Kanal, film veya dizi ara"
                 placeholderTextColor={PRISM_COLORS.textSecondary}
                 style={styles.searchInput}
-                autoFocus
+                autoFocus={!isTab}
                 autoCorrect={false}
                 returnKeyType="search"
               />
@@ -128,9 +148,11 @@ export default function SearchScreen() {
             </View>
           </LiquidGlassSurface>
 
-          <PrismPressable onPress={() => router.back()}>
-            <Text style={styles.cancelText}>Vazgeç</Text>
-          </PrismPressable>
+          {!isTab ? (
+            <PrismPressable onPress={() => router.back()}>
+              <Text style={styles.cancelText}>Vazgeç</Text>
+            </PrismPressable>
+          ) : null}
         </View>
 
         <ScrollView
@@ -170,7 +192,11 @@ export default function SearchScreen() {
         style={styles.bodyScroll}
         contentContainerStyle={[
           styles.bodyContent,
-          { paddingBottom: Math.max(insets.bottom + 32, 48) },
+          {
+            paddingBottom: isTab
+              ? Math.max(insets.bottom + 110, 124)
+              : Math.max(insets.bottom + 32, 48),
+          },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -192,7 +218,11 @@ export default function SearchScreen() {
                     </PrismPressable>
                     <PrismPressable
                       onPress={() =>
-                        setRecentQueries((prev) => prev.filter((q) => q !== item))
+                        setRecentQueries((prev) => {
+                          const next = prev.filter((q) => q !== item);
+                          setPref('recentSearches', JSON.stringify(next)).catch(() => {});
+                          return next;
+                        })
                       }
                       accessibilityLabel={`${item} aramasını kaldır`}
                     >
@@ -234,7 +264,6 @@ export default function SearchScreen() {
                       onPress={() => {
                         recordSearch(query);
                         setNowPlaying(ch, { playlist: liveResults });
-                        if (router.canGoBack()) router.back();
                         router.push('/player');
                       }}
                     >
@@ -274,7 +303,6 @@ export default function SearchScreen() {
                       style={styles.vodCard}
                       onPress={() => {
                         recordSearch(query);
-                        if (router.canGoBack()) router.back();
                         router.push({ pathname: '/detail', params: { streamId: item.id, kind: item.kind } });
                       }}
                     >

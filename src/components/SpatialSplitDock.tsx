@@ -1,13 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { LiquidGlassContainer, LiquidGlassSurface } from './LiquidGlassSurface';
 import { PrismIcon, PrismSymbolName } from './PrismIcon';
 import { PrismPressable } from './PrismPressable';
-import { usePrismStore } from '@/store/usePrismStore';
 import { PRISM_COLORS } from '@/theme/prismTheme';
 
 interface DockTab {
@@ -44,77 +42,11 @@ export function SpatialSplitDock() {
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const nowPlaying = usePrismStore((s) => s.nowPlaying);
-  const activeEngine = usePrismStore((s) => s.activeEngine);
-  const isPlaying = usePrismStore((s) => s.isPlaying);
-  const setIsPlaying = usePrismStore((s) => s.setIsPlaying);
-  const setNowPlaying = usePrismStore((s) => s.setNowPlaying);
 
   const bottomOffset = Math.max(insets.bottom, 12);
 
   return (
     <View style={[styles.dockHost, { bottom: bottomOffset }]} pointerEvents="box-none">
-      {nowPlaying ? (
-        <LiquidGlassSurface
-          style={styles.miniPlayer}
-          tintColor="rgba(22, 22, 24, 0.78)"
-          interactive
-        >
-          <View style={styles.miniRow}>
-            <PrismPressable
-              style={styles.miniMain}
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                router.push('/player');
-              }}
-              accessibilityLabel={`${nowPlaying.name} oynatıcısını aç`}
-            >
-              {nowPlaying.logoUrl || nowPlaying.backdropUrl ? (
-                <Image
-                  source={{ uri: nowPlaying.backdropUrl || nowPlaying.logoUrl }}
-                  style={styles.miniThumb}
-                  contentFit="cover"
-                />
-              ) : (
-                <View style={[styles.miniThumb, styles.miniThumbPlaceholder]}>
-                  <PrismIcon name="play.fill" size={14} color={PRISM_COLORS.textSecondary} />
-                </View>
-              )}
-              <View style={styles.miniMeta}>
-                <Text style={styles.miniTitle} numberOfLines={1}>
-                  {nowPlaying.name}
-                </Text>
-                <Text style={styles.miniSub} numberOfLines={1}>
-                  {activeEngine} · {nowPlaying.epgNow || nowPlaying.genre || 'Oynatılıyor'}
-                </Text>
-              </View>
-            </PrismPressable>
-
-            <PrismPressable
-              style={styles.miniControlBtn}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setIsPlaying(!isPlaying);
-              }}
-              accessibilityLabel={isPlaying ? 'Duraklat' : 'Oynat'}
-            >
-              <PrismIcon name={isPlaying ? 'pause.fill' : 'play.fill'} size={14} color="#000000" />
-            </PrismPressable>
-
-            <PrismPressable
-              style={styles.miniCloseBtn}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setNowPlaying(null);
-              }}
-              accessibilityLabel="Mini oynatıcıyı kapat"
-            >
-              <PrismIcon name="xmark" size={14} color={PRISM_COLORS.textSecondary} />
-            </PrismPressable>
-          </View>
-        </LiquidGlassSurface>
-      ) : null}
-
       <LiquidGlassContainer spacing={8} style={styles.splitRow}>
         <LiquidGlassSurface
           style={styles.tabBarCapsule}
@@ -134,7 +66,11 @@ export function SpatialSplitDock() {
                   style={[styles.tabItem, active && styles.tabItemActive]}
                   onPress={() => {
                     Haptics.selectionAsync().catch(() => {});
-                    router.navigate(t.href);
+                    if (t.href === '/settings') {
+                      router.push('/settings');
+                    } else {
+                      router.navigate(t.href);
+                    }
                   }}
                   accessibilityLabel={t.label}
                   accessibilityState={{ selected: active }}
@@ -160,7 +96,7 @@ export function SpatialSplitDock() {
         <PrismPressable
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            router.push('/search');
+            router.navigate('/search');
           }}
           accessibilityLabel="Evrensel Arama"
           style={styles.searchBtnWrap}
