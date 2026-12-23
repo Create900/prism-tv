@@ -38,6 +38,7 @@ export default function SeriesTabScreen() {
   const [hasMore, setHasMore] = useState(true);
   const offsetRef = useRef(0);
   const fetchingRef = useRef(false);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
     setSelectedCat('all');
@@ -57,6 +58,7 @@ export default function SeriesTabScreen() {
         return;
       }
       if (!reset && (fetchingRef.current || !hasMore)) return;
+      const reqId = reset ? ++requestSeqRef.current : requestSeqRef.current;
       fetchingRef.current = true;
       if (reset) {
         offsetRef.current = 0;
@@ -71,14 +73,17 @@ export default function SeriesTabScreen() {
           limit: PAGE_SIZE,
           offset: offsetRef.current,
         });
+        if (reqId !== requestSeqRef.current) return;
         offsetRef.current += page.length;
         setHasMore(page.length >= PAGE_SIZE);
         setSeries((prev) => (reset ? page : [...prev, ...page]));
       } catch {
-        if (reset) setSeries([]);
+        if (reset && reqId === requestSeqRef.current) setSeries([]);
       } finally {
-        fetchingRef.current = false;
-        setLoading(false);
+        if (reqId === requestSeqRef.current) {
+          fetchingRef.current = false;
+          setLoading(false);
+        }
       }
     },
     [activeProfileId, selectedCat, unlockedCategoryIds, hasMore]
@@ -86,7 +91,7 @@ export default function SeriesTabScreen() {
 
   useEffect(() => {
     loadPage(true);
-  }, [activeProfileId, selectedCat, catalogVersion]);
+  }, [activeProfileId, selectedCat, catalogVersion, unlockedCategoryIds]);
 
   const filteredSeries = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -121,7 +126,7 @@ export default function SeriesTabScreen() {
             placeholderTextColor={PRISM_COLORS.textSecondary}
             style={styles.searchInput}
             returnKeyType="search"
-            clearButtonMode="while-editing"
+            clearButtonMode="never"
           />
           {query.length > 0 ? (
             <PrismPressable onPress={() => setQuery('')} accessibilityLabel="Aramayı temizle">
@@ -196,7 +201,9 @@ export default function SeriesTabScreen() {
           numColumns={numCols}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.gridContent, isTablet && { paddingBottom: 32 }]}
-          onEndReached={() => loadPage(false)}
+          onEndReached={() => {
+            if (!query.trim()) loadPage(false);
+          }}
           onEndReachedThreshold={0.4}
           renderItem={({ item, index }) => {
             const col = index % numCols;
@@ -293,7 +300,7 @@ const styles = StyleSheet.create({
   gridContent: {
     paddingHorizontal: 16,
     paddingTop: 4,
-    paddingBottom: 124,
+    paddingBottom: 150,
   },
   gridCell: {
     flex: 1,

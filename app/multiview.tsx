@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -28,6 +29,8 @@ export default function MultiviewScreen() {
 
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const isLandscape = screenWidth > screenHeight;
   const [allChannels, setAllChannels] = useState<StreamItem[]>([]);
   const [pickerSlot, setPickerSlot] = useState<number | null>(null);
 
@@ -37,6 +40,7 @@ export default function MultiviewScreen() {
     multiviewIds,
     multiviewAudioIdx,
     smoothMotionMode,
+    networkCachingMs,
     userAgent,
     setMultiviewIds,
     setMultiviewAudioIdx,
@@ -78,7 +82,9 @@ export default function MultiviewScreen() {
     return selected.slice(0, 4);
   }, [allChannels, multiviewIds]);
 
-  const activeChannel = pool[multiviewAudioIdx] ?? pool[0] ?? null;
+  const safeAudioIdx = pool.length > 0 && multiviewAudioIdx < pool.length ? multiviewAudioIdx : 0;
+  const activeChannel = pool[safeAudioIdx] ?? pool[0] ?? null;
+  const landscapeTileHeight = Math.max(116, Math.floor((screenHeight - insets.top - insets.bottom - 128) / 2));
 
   const fpsLabel =
     smoothMotionMode === 'cinema120'
@@ -126,18 +132,26 @@ export default function MultiviewScreen() {
       </View>
 
       {/* 2x2 Live Broadcast Grid */}
-      <View style={styles.grid}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.grid}
+        showsVerticalScrollIndicator={false}
+      >
         {pool.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyText}>Canlı kanal bulunamadı.</Text>
           </View>
         ) : (
           pool.map((ch, idx) => {
-            const isActive = multiviewAudioIdx === idx;
+            const isActive = safeAudioIdx === idx;
             return (
               <PrismPressable
                 key={ch.id}
-                style={[styles.tile, isActive && styles.tileActive]}
+                style={[
+                  styles.tile,
+                  isLandscape && { aspectRatio: undefined, height: landscapeTileHeight },
+                  isActive && styles.tileActive,
+                ]}
                 onPress={() => {
                   Haptics.selectionAsync().catch(() => {});
                   setMultiviewAudioIdx(idx);
@@ -148,6 +162,8 @@ export default function MultiviewScreen() {
                   style={StyleSheet.absoluteFill}
                   sourceUrl={ch.streamUrl}
                   userAgent={userAgent}
+                  aspectRatio="fill"
+                  networkCachingMs={networkCachingMs}
                   muted={!isActive}
                 />
                 <LinearGradient
@@ -184,7 +200,7 @@ export default function MultiviewScreen() {
             );
           })
         )}
-      </View>
+      </ScrollView>
 
       {/* Bottom Floating Liquid Glass Control Pill */}
       <LiquidGlassSurface style={styles.bottomDock} tintColor="rgba(22, 22, 24, 0.72)">

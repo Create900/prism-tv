@@ -147,13 +147,6 @@ export default function RootLayout() {
                   animation: noAnim ? 'none' : 'slide_from_bottom',
                 }}
               />
-              <Stack.Screen
-                name="settings"
-                options={{
-                  presentation: 'modal',
-                  animation: noAnim ? 'none' : 'slide_from_bottom',
-                }}
-              />
             </Stack>
             <DeltaSyncToast />
           </>

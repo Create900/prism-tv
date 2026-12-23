@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Category, ContentKind, Profile, StreamItem } from '@/types/iptv';
 
@@ -136,9 +137,13 @@ class M3uStreamParser {
       if (prop.toLowerCase().startsWith('inputstream.adaptive.stream_headers=')) {
         const rawHdr = prop.slice('inputstream.adaptive.stream_headers='.length);
         for (const pair of rawHdr.split('&')) {
-          const [hk, hv] = pair.split('=');
-          if (hk && hv) {
-            this.currentHeaders[decodeURIComponent(hk.trim())] = decodeURIComponent(hv.trim());
+          const eqIdx = pair.indexOf('=');
+          if (eqIdx > 0) {
+            const hk = pair.slice(0, eqIdx).trim();
+            const hv = pair.slice(eqIdx + 1).trim();
+            if (hk && hv) {
+              this.currentHeaders[safeDecodeURIComponent(hk)] = safeDecodeURIComponent(hv);
+            }
           }
         }
       }
@@ -231,6 +236,53 @@ export function parseM3uPlaylist(
   return parser.finish();
 }
 
+export function safeDecodeURIComponent(val: string): string {
+  try {
+    return decodeURIComponent(val);
+  } catch {
+    return val;
+  }
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function splitCompleteUtf8(bytes: Uint8Array): { complete: Uint8Array; trailing: Uint8Array<ArrayBuffer> } {
+  const len = bytes.length;
+  if (len === 0) return { complete: bytes, trailing: new Uint8Array(0) };
+  // Walk backwards at most 3 bytes to see if the end is an incomplete multi-byte UTF-8 sequence
+  let i = len - 1;
+  while (i >= 0 && i >= len - 4 && (bytes[i] & 0xc0) === 0x80) {
+    i--;
+  }
+  if (i >= 0 && (bytes[i] & 0x80) !== 0) {
+    const b = bytes[i];
+    const expectedLen =
+      (b & 0xe0) === 0xc0 ? 2 : (b & 0xf0) === 0xe0 ? 3 : (b & 0xf8) === 0xf0 ? 4 : 1;
+    if (len - i < expectedLen) {
+      return { complete: bytes.subarray(0, i), trailing: new Uint8Array(bytes.subarray(i)) };
+    }
+  }
+  return { complete: bytes, trailing: new Uint8Array(0) };
+}
+
+function resolveLocalDocumentUri(uri: string): string {
+  if (!FileSystem.documentDirectory) return uri;
+  const marker = '/Documents/';
+  const idx = uri.indexOf(marker);
+  if (idx >= 0) {
+    const rel = uri.slice(idx + marker.length).replace(/^\/+/, '');
+    return `${FileSystem.documentDirectory}${rel}`;
+  }
+  return uri;
+}
+
 export async function parseM3uFile(
   profileId: string,
   fileUri: string
@@ -241,7 +293,7 @@ export async function parseM3uFile(
   }
   const totalSize = typeof info.size === 'number' ? info.size : 0;
   const parser = new M3uStreamParser(profileId);
-  const CHUNK_SIZE = 512 * 1024;
+  const CHUNK_SIZE = 512 * 1023; // multiple of 3 bytes for Base64 chunking
 
   if (totalSize === 0) {
     const raw = await FileSystem.readAsStringAsync(fileUri, {
@@ -251,14 +303,37 @@ export async function parseM3uFile(
     return parser.finish();
   }
 
+  const decoder = new TextDecoder('utf-8');
+  let pendingBytes: Uint8Array = new Uint8Array(0);
+
   for (let offset = 0; offset < totalSize; offset += CHUNK_SIZE) {
     const length = Math.min(CHUNK_SIZE, totalSize - offset);
-    const chunk = await FileSystem.readAsStringAsync(fileUri, {
-      encoding: FileSystem.EncodingType.UTF8,
+    const b64 = await FileSystem.readAsStringAsync(fileUri, {
+      encoding: FileSystem.EncodingType.Base64,
       position: offset,
       length,
     });
-    parser.feedChunk(chunk);
+    const rawBytes = base64ToBytes(b64);
+    let combined: Uint8Array;
+    if (pendingBytes.length > 0) {
+      combined = new Uint8Array(pendingBytes.length + rawBytes.length);
+      combined.set(pendingBytes, 0);
+      combined.set(rawBytes, pendingBytes.length);
+    } else {
+      combined = rawBytes;
+    }
+
+    const isLastChunk = offset + length >= totalSize;
+    if (isLastChunk) {
+      pendingBytes = new Uint8Array(0);
+      parser.feedChunk(decoder.decode(combined));
+    } else {
+      const { complete, trailing } = splitCompleteUtf8(combined);
+      pendingBytes = trailing;
+      if (complete.length > 0) {
+        parser.feedChunk(decoder.decode(complete));
+      }
+    }
   }
 
   return parser.finish();
@@ -267,15 +342,39 @@ export async function parseM3uFile(
 export async function syncM3uProvider(profile: Profile) {
   const target = (profile.serverUrl || '').trim();
   if (target.startsWith('file://')) {
-    const info = await FileSystem.getInfoAsync(target);
+    let resolvedTarget = target;
+    let info = await FileSystem.getInfoAsync(resolvedTarget);
+    if (!info.exists) {
+      const remapped = resolveLocalDocumentUri(target);
+      if (remapped !== target) {
+        const remappedInfo = await FileSystem.getInfoAsync(remapped);
+        if (remappedInfo.exists) {
+          resolvedTarget = remapped;
+          info = remappedInfo;
+        }
+      }
+    }
     if (!info.exists) {
       throw new Error('Yerel M3U dosyası bulunamadı. Lütfen dosyayı yeniden içe aktarın.');
     }
-    return parseM3uFile(profile.id, target);
+    return parseM3uFile(profile.id, resolvedTarget);
   }
 
   if (!/^https?:\/\//i.test(target)) {
     throw new Error('Yerel M3U dosyası yolu geçersiz. Lütfen dosyayı yeniden içe aktarın.');
+  }
+
+  if (Platform.OS === 'web' || !FileSystem.cacheDirectory) {
+    const res = await fetch(target, {
+      headers: { 'User-Agent': profile.userAgent || 'VLC/3.0.20 LibVLC' },
+    });
+    if (!res.ok) {
+      throw new Error(`M3U indirme hatası: HTTP ${res.status}`);
+    }
+    const text = await res.text();
+    const parser = new M3uStreamParser(profile.id);
+    parser.feedChunk(text);
+    return parser.finish();
   }
 
   const tempPath = `${FileSystem.cacheDirectory}m3u_sync_${profile.id}_${Date.now()}.m3u`;

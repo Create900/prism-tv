@@ -43,6 +43,7 @@ export default function MoviesTabScreen() {
   const [loading, setLoading] = useState(true);
   const offsetRef = useRef(0);
   const fetchingRef = useRef(false);
+  const requestSeqRef = useRef(0);
   const [hasMore, setHasMore] = useState(true);
 
   useFocusEffect(
@@ -67,6 +68,7 @@ export default function MoviesTabScreen() {
         return;
       }
       if (!reset && (fetchingRef.current || !hasMore)) return;
+      const reqId = reset ? ++requestSeqRef.current : requestSeqRef.current;
       fetchingRef.current = true;
       if (reset) {
         offsetRef.current = 0;
@@ -80,14 +82,17 @@ export default function MoviesTabScreen() {
           limit: PAGE_SIZE,
           offset: offsetRef.current,
         });
+        if (reqId !== requestSeqRef.current) return;
         offsetRef.current += page.length;
         setHasMore(page.length >= PAGE_SIZE);
         setMovies((prev) => (reset ? page : [...prev, ...page]));
       } catch {
-        if (reset) setMovies([]);
+        if (reset && reqId === requestSeqRef.current) setMovies([]);
       } finally {
-        fetchingRef.current = false;
-        setLoading(false);
+        if (reqId === requestSeqRef.current) {
+          fetchingRef.current = false;
+          setLoading(false);
+        }
       }
     },
     [activeProfileId, unlockedCategoryIds, hasMore]
@@ -95,7 +100,7 @@ export default function MoviesTabScreen() {
 
   useEffect(() => {
     loadPage(true);
-  }, [activeProfileId, catalogVersion]);
+  }, [activeProfileId, catalogVersion, unlockedCategoryIds]);
 
   const heroMovie = useMemo(() => {
     return movies.find((m) => m.backdropUrl || m.logoUrl) ?? movies[0] ?? null;
@@ -109,7 +114,7 @@ export default function MoviesTabScreen() {
   }, [movies, heroMovie]);
 
   const moreMovies = useMemo(() => {
-    return movies.slice(19, 49);
+    return movies.slice(19);
   }, [movies]);
 
   const openDetail = useCallback(
@@ -153,6 +158,13 @@ export default function MoviesTabScreen() {
       style={styles.screen}
       contentContainerStyle={[styles.scrollContent, isTablet && { paddingBottom: 32 }]}
       showsVerticalScrollIndicator={false}
+      scrollEventThrottle={200}
+      onScroll={(e) => {
+        const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
+        if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 450) {
+          loadPage(false);
+        }
+      }}
     >
       {/* Edge-to-Edge Hero Banner fading into #000000 OLED Black */}
       {heroMovie ? (
@@ -348,7 +360,7 @@ const styles = StyleSheet.create({
     backgroundColor: PRISM_COLORS.oledBlack,
   },
   scrollContent: {
-    paddingBottom: 124,
+    paddingBottom: 150,
     gap: 28,
   },
   heroWrap: {
@@ -488,7 +500,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   gridCard: {
-    width: '31.8%',
+    width: '31%',
     gap: 5,
     marginBottom: 8,
   },

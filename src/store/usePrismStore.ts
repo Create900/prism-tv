@@ -141,9 +141,6 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
 
   hydrate: async () => {
     try {
-      await syncNativeBackgroundDownloads((id, progress, status, extra) =>
-        usePrismStore.getState().updateDownloadProgress(id, progress, status, extra)
-      );
       const [profiles, favs, dls, savedActiveId, yadif, motion, aspectStr, cachingStr, uiAnim, fmt, ua, osKey, tmdbKey, autoDelStr, reduceTrans] =
         await Promise.all([
           listProfiles(),
@@ -180,27 +177,35 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
       const resolvedUiAnim: UiAnimationMode =
         uiAnim === 'off' || uiAnim === 'subtle' || uiAnim === 'dynamic' ? uiAnim : 'subtle';
 
-      set({
-        profiles,
-        activeProfileId: resolvedActive,
-        favorites: favs,
-        downloads: dls,
-        yadif2xEnabled: yadif === '1',
-        smoothMotionMode: (motion as SmoothMotionMode) || 'smooth60',
-        aspectRatioMode:
-          aspectStr === 'stretch' || aspectStr === 'contain' || aspectStr === 'fill' || aspectStr === '16:9'
-            ? aspectStr
-            : 'contain',
-        networkCachingMs: Number(cachingStr) || 4000,
-        uiAnimationMode: resolvedUiAnim,
-        liveFormat: (fmt as LiveStreamFormat) || 'ts',
-        userAgent: ua || 'VLC/3.0.20 LibVLC',
-        openSubtitlesApiKey: osKey || '',
-        tmdbApiKey: tmdbKey || '',
-        autoDeleteWatchedDownloads: autoDelStr === '1',
-        reduceTransparency: reduceTrans,
-        isHydrated: true,
+      set((s) => {
+        const liveMap = new Map(s.downloads.map((d) => [d.id, d]));
+        const mergedDownloads = dls.map((d) => liveMap.get(d.id) ?? d);
+        return {
+          profiles,
+          activeProfileId: resolvedActive,
+          favorites: favs,
+          downloads: mergedDownloads,
+          yadif2xEnabled: yadif === '1',
+          smoothMotionMode: (motion as SmoothMotionMode) || 'smooth60',
+          aspectRatioMode:
+            aspectStr === 'stretch' || aspectStr === 'contain' || aspectStr === 'fill' || aspectStr === '16:9'
+              ? aspectStr
+              : 'contain',
+          networkCachingMs: Number(cachingStr) || 4000,
+          uiAnimationMode: resolvedUiAnim,
+          liveFormat: (fmt as LiveStreamFormat) || 'ts',
+          userAgent: ua || 'VLC/3.0.20 LibVLC',
+          openSubtitlesApiKey: osKey || '',
+          tmdbApiKey: tmdbKey || '',
+          autoDeleteWatchedDownloads: autoDelStr === '1',
+          reduceTransparency: reduceTrans,
+          isHydrated: true,
+        };
       });
+
+      await syncNativeBackgroundDownloads((id, progress, status, extra) =>
+        usePrismStore.getState().updateDownloadProgress(id, progress, status, extra)
+      );
     } catch {
       set({ isHydrated: true });
     }
@@ -233,8 +238,12 @@ export const usePrismStore = create<PrismStore>((set, get) => ({
 
     deltaSyncInFlight = true;
     try {
-      const result = await runBackgroundDeltaSync(profile, liveFormat);
-      if (!result) return;
+      const result = await runBackgroundDeltaSync(
+        profile,
+        liveFormat,
+        () => !get().profiles.some((p) => p.id === profile.id)
+      );
+      if (!result || !get().profiles.some((p) => p.id === profile.id)) return;
 
       set((s) => ({
         profiles: s.profiles.map((p) =>

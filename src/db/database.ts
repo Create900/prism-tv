@@ -96,6 +96,16 @@ interface DownloadRow {
 
 let dbInstance: SQLite.SQLiteDatabase | null = null;
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+let txQueue: Promise<void> = Promise.resolve();
+
+async function runSerializedTransaction(
+  db: SQLite.SQLiteDatabase,
+  fn: () => Promise<void>
+): Promise<void> {
+  const next = txQueue.then(() => db.withTransactionAsync(fn));
+  txQueue = next.catch(() => {});
+  return next;
+}
 
 export function normalizeTurkishForFts(text: string): string {
   return text.replace(/[\u0130\u0131I]/g, 'i').toLowerCase();
@@ -375,7 +385,7 @@ export async function listProfiles(): Promise<Profile[]> {
 
 export async function deleteProfileAndData(profileId: string): Promise<void> {
   const db = await getDatabase();
-  await db.withTransactionAsync(async () => {
+  await runSerializedTransaction(db, async () => {
     await db.runAsync('DELETE FROM favorites WHERE stream_id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
     await db.runAsync('DELETE FROM watch_progress WHERE stream_id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
     await db.runAsync('DELETE FROM downloads WHERE stream_id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
@@ -407,14 +417,21 @@ export async function saveCatalogBatch(
     'SELECT id, is_hidden, is_locked FROM categories WHERE profile_id = ?',
     [profileId]
   );
-  const existingRows = await db.getAllAsync<{ id: string }>(
-    'SELECT id FROM streams WHERE profile_id = ?',
-    [profileId]
-  );
+  const existingRows = await db.getAllAsync<{
+    id: string;
+    snapshot_uri: string | null;
+    is_dead: number | null;
+  }>('SELECT id, snapshot_uri, is_dead FROM streams WHERE profile_id = ?', [profileId]);
   if (existingRows.length > 0 && streams.length === 0) {
     throw new Error('Sunucudan boş liste döndü; mevcut kütüphane silinmedi.');
   }
   const existingIdSet = new Set(existingRows.map((r) => r.id));
+  const preservedMetaMap = new Map<string, { snapshotUri: string | null; isDead: number }>();
+  for (const r of existingRows) {
+    if (r.snapshot_uri || r.is_dead === 1) {
+      preservedMetaMap.set(r.id, { snapshotUri: r.snapshot_uri, isDead: r.is_dead ?? 0 });
+    }
+  }
   let addedCount = 0;
   if (existingIdSet.size > 0) {
     for (const s of streams) {
@@ -425,11 +442,15 @@ export async function saveCatalogBatch(
   for (const oc of oldCats) {
     flagMap.set(oc.id, { isHidden: oc.is_hidden === 1, isLocked: oc.is_locked === 1 });
   }
+  let hadPendingBackupFlags = false;
   try {
     const pendingHiddenRaw = await getPref('pendingBackupHiddenCatIds', '[]');
     const pendingLockedRaw = await getPref('pendingBackupLockedCatIds', '[]');
     const pendingHidden = JSON.parse(pendingHiddenRaw) as string[];
     const pendingLocked = JSON.parse(pendingLockedRaw) as string[];
+    if (pendingHidden.length > 0 || pendingLocked.length > 0) {
+      hadPendingBackupFlags = true;
+    }
     for (const id of pendingHidden) {
       const cur = flagMap.get(id) ?? { isHidden: false, isLocked: false };
       flagMap.set(id, { ...cur, isHidden: true });
@@ -442,7 +463,7 @@ export async function saveCatalogBatch(
     // ignore malformed pending backup category flags
   }
 
-  await db.withTransactionAsync(async () => {
+  await runSerializedTransaction(db, async () => {
     await db.runAsync('DELETE FROM streams_fts WHERE id IN (SELECT id FROM streams WHERE profile_id = ?)', [profileId]);
     await db.runAsync('DELETE FROM streams WHERE profile_id = ?', [profileId]);
     await db.runAsync('DELETE FROM categories WHERE profile_id = ?', [profileId]);
@@ -476,10 +497,11 @@ export async function saveCatalogBatch(
     for (let i = 0; i < streams.length; i += STREAM_CHUNK) {
       const slice = streams.slice(i, i + STREAM_CHUNK);
       const placeholders = slice
-        .map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .join(',');
       const params: SQLite.SQLiteBindValue[] = [];
       for (const s of slice) {
+        const preserved = preservedMetaMap.get(s.id);
         params.push(
           s.id,
           s.profileId,
@@ -497,18 +519,23 @@ export async function saveCatalogBatch(
           s.plot ?? null,
           s.genre ?? null,
           s.durationLabel ?? null,
-          s.snapshotUri ?? null,
+          s.snapshotUri ?? preserved?.snapshotUri ?? null,
           s.remoteId ?? null,
           s.catchupDays ?? 0,
-          s.httpHeaders ? JSON.stringify(s.httpHeaders) : null
+          s.httpHeaders ? JSON.stringify(s.httpHeaders) : null,
+          preserved?.isDead ?? 0
         );
       }
       await db.runAsync(
         `INSERT OR REPLACE INTO streams
-         (id, profile_id, category_id, kind, name, stream_url, logo_url, backdrop_url, epg_channel_id, epg_now, container_ext, rating, year, plot, genre, duration_label, snapshot_uri, remote_id, catchup_days, http_headers)
+         (id, profile_id, category_id, kind, name, stream_url, logo_url, backdrop_url, epg_channel_id, epg_now, container_ext, rating, year, plot, genre, duration_label, snapshot_uri, remote_id, catchup_days, http_headers, is_dead)
          VALUES ${placeholders}`,
         params
       );
+    }
+
+    if (hadPendingBackupFlags) {
+      await db.runAsync("DELETE FROM app_prefs WHERE key IN ('pendingBackupHiddenCatIds', 'pendingBackupLockedCatIds')");
     }
 
     // Populate FTS5 index in a single blazing-fast SQL statement with Turkish İ/ı normalization
@@ -605,7 +632,7 @@ export async function bulkSetCategoriesHidden(
 ): Promise<void> {
   if (!catIds.length) return;
   const db = await getDatabase();
-  await db.withTransactionAsync(async () => {
+  await runSerializedTransaction(db, async () => {
     const CHUNK = 150;
     for (let i = 0; i < catIds.length; i += CHUNK) {
       const slice = catIds.slice(i, i + CHUNK);
@@ -821,7 +848,7 @@ export async function restoreBackupCollections(data: {
   const db = await getDatabase();
   const nowIso = new Date().toISOString();
 
-  await db.withTransactionAsync(async () => {
+  await runSerializedTransaction(db, async () => {
     await db.runAsync('DELETE FROM favorites');
     for (const streamId of data.favorites) {
       if (typeof streamId === 'string' && streamId.trim()) {
@@ -869,6 +896,7 @@ export async function restoreBackupCollections(data: {
       ['uiAnimationMode', data.preferences.uiAnimationMode || 'subtle'],
       ['liveFormat', data.preferences.liveFormat || 'ts'],
       ['openSubtitlesApiKey', data.preferences.openSubtitlesApiKey || ''],
+      ['tmdbApiKey', data.preferences.tmdbApiKey || ''],
       ['autoDeleteWatchedDownloads', data.preferences.autoDeleteWatchedDownloads ? '1' : '0'],
     ];
     if (data.activeProfileId) {
@@ -1193,7 +1221,7 @@ export async function getLiveStreamsForHealthCheck(
 export async function markStreamsDead(streamIds: string[], isDead: boolean): Promise<void> {
   if (!streamIds.length) return;
   const db = await getDatabase();
-  await db.withTransactionAsync(async () => {
+  await runSerializedTransaction(db, async () => {
     const CHUNK = 150;
     for (let i = 0; i < streamIds.length; i += CHUNK) {
       const slice = streamIds.slice(i, i + CHUNK);

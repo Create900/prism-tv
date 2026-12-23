@@ -74,7 +74,8 @@ export async function syncUnifiedProvider(
  */
 export async function runBackgroundDeltaSync(
   profile: Profile,
-  liveFormat: LiveStreamFormat = 'ts'
+  liveFormat: LiveStreamFormat = 'ts',
+  shouldCancel?: () => boolean
 ): Promise<{ addedCount: number; updatedProfile: Profile } | null> {
   try {
     let categories: Category[] = [];
@@ -106,7 +107,7 @@ export async function runBackgroundDeltaSync(
       seriesCount = res.seriesCount;
     }
 
-    if (streams.length === 0) return null;
+    if (streams.length === 0 || shouldCancel?.()) return null;
 
     const { addedCount } = await saveCatalogBatch(profile.id, categories, streams);
     const updatedProfile: Profile = {

@@ -49,8 +49,11 @@ public final class PrismVlcView: ExpoView {
   private var wasPlayingBeforeInterruption: Bool = false
   private var pendingSubtitleUri: String?
   private var pendingSubtitleDelayMs: Int = 0
+  private var pendingAudioTrackIndex: Int?
+  private var pendingSubtitleTrackIndex: Int?
 
   private var hasEmittedLoad: Bool = false
+  private var hasEmittedEnded: Bool = false
   private var didApplyAspectOnFirstTime: Bool = false
   private var aspectRatioCStr: UnsafeMutablePointer<CChar>?
   private var cropGeometryCStr: UnsafeMutablePointer<CChar>?
@@ -66,6 +69,8 @@ public final class PrismVlcView: ExpoView {
   let onProgress = EventDispatcher()
   let onTracksLoaded = EventDispatcher()
   let onStats = EventDispatcher()
+  let onEnded = EventDispatcher()
+  let onPausedBySystem = EventDispatcher()
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -81,21 +86,22 @@ public final class PrismVlcView: ExpoView {
   deinit {
     NotificationCenter.default.removeObserver(self)
     delegateProxy = nil
-    if let ptr = aspectRatioCStr {
-      free(ptr)
-      aspectRatioCStr = nil
-    }
-    if let ptr = cropGeometryCStr {
-      free(ptr)
-      cropGeometryCStr = nil
-    }
+    let arPtr = aspectRatioCStr
+    aspectRatioCStr = nil
+    let cgPtr = cropGeometryCStr
+    cropGeometryCStr = nil
     if let p = player {
       player = nil
       p.delegate = nil
       p.drawable = nil
       PrismVlcView.stopQueue.async {
         p.stop()
+        if let arPtr { free(arPtr) }
+        if let cgPtr { free(cgPtr) }
       }
+    } else {
+      if let arPtr { free(arPtr) }
+      if let cgPtr { free(cgPtr) }
     }
   }
 
@@ -165,7 +171,12 @@ public final class PrismVlcView: ExpoView {
   }
 
   func setSmoothMotionMode(_ mode: String) {
-    smoothMotionMode = mode
+    if mode != smoothMotionMode {
+      smoothMotionMode = mode
+      if !pendingSourceUrl.isEmpty {
+        needsPlaybackRestart = true
+      }
+    }
   }
 
   func setNetworkCachingMs(_ ms: Int) {
@@ -297,10 +308,12 @@ public final class PrismVlcView: ExpoView {
   }
 
   func setAudioTrackIndex(_ index: Int) {
+    pendingAudioTrackIndex = index
     player?.currentAudioTrackIndex = Int32(index)
   }
 
   func setSubtitleTrackIndex(_ index: Int) {
+    pendingSubtitleTrackIndex = index
     player?.currentVideoSubTitleIndex = Int32(index)
   }
 
@@ -397,6 +410,7 @@ public final class PrismVlcView: ExpoView {
         guard let self = self, let p = self.player, p.isPlaying else { return }
         self.isPausedState = true
         p.pause()
+        self.onPausedBySystem([:])
       }
     }
   }
@@ -406,6 +420,7 @@ public final class PrismVlcView: ExpoView {
   private func startPlayback() {
     stopPlayer()
     hasEmittedLoad = false
+    hasEmittedEnded = false
     didApplyAspectOnFirstTime = false
     lastReportedAudioCount = 0
     lastReportedSubCount = 0
@@ -488,6 +503,7 @@ public final class PrismVlcView: ExpoView {
     player = vlcPlayer
     if !isPausedState {
       vlcPlayer.play()
+      vlcPlayer.audio?.isMuted = isMutedState
     }
   }
 
@@ -529,10 +545,21 @@ public final class PrismVlcView: ExpoView {
       if p.rate != currentPlaybackRate {
         p.rate = currentPlaybackRate
       }
+      if let aIdx = pendingAudioTrackIndex {
+        p.currentAudioTrackIndex = Int32(aIdx)
+      }
+      if let sIdx = pendingSubtitleTrackIndex {
+        p.currentVideoSubTitleIndex = Int32(sIdx)
+      }
       applyAspectRatio()
       applyPendingSubtitle()
       emitTracksIfReady()
       emitStatsIfReady(force: true)
+    case .ended:
+      if !hasEmittedEnded {
+        hasEmittedEnded = true
+        onEnded([:])
+      }
     case .error:
       onError(["message": "VLCKit yayın bağlantısını açamadı."])
     default:

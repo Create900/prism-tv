@@ -4,7 +4,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 export const TABLET_BREAKPOINT = 768;
 
 export function isTabletDimensions(width: number, height: number): boolean {
-  return width >= TABLET_BREAKPOINT || Math.min(width, height) >= 600;
+  return Math.min(width, height) >= 600;
 }
 
 export function useTabletLayout() {

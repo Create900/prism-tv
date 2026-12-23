@@ -234,7 +234,8 @@ export default function SearchScreen() {
                       onPress={() => {
                         recordSearch(query);
                         setNowPlaying(ch, { playlist: liveResults });
-                        router.replace('/player');
+                        if (router.canGoBack()) router.back();
+                        router.push('/player');
                       }}
                     >
                       <View style={styles.liveTop}>
@@ -273,7 +274,8 @@ export default function SearchScreen() {
                       style={styles.vodCard}
                       onPress={() => {
                         recordSearch(query);
-                        router.replace({ pathname: '/detail', params: { id: item.id } });
+                        if (router.canGoBack()) router.back();
+                        router.push({ pathname: '/detail', params: { streamId: item.id, kind: item.kind } });
                       }}
                     >
                       <View style={styles.vodPoster}>
@@ -480,7 +482,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   vodCard: {
-    width: '31.4%',
+    width: '31%',
     gap: 5,
   },
   vodPoster: {

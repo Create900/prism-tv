@@ -10,6 +10,10 @@ export type DownloadProgressCallback = (
 
 const webTimers = new Map<string, ReturnType<typeof setInterval>>();
 
+export function resolveLocalDownloadUri(uri: string): string {
+  return uri;
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
   if (bytes >= 1024 * 1024 * 1024) {
@@ -67,7 +71,7 @@ export async function resumeOfflineDownload(
 
 export async function pauseOfflineDownload(
   item: DownloadItem,
-  onProgress: DownloadProgressCallback
+  onProgress?: DownloadProgressCallback
 ): Promise<void> {
   const timer = webTimers.get(item.id);
   if (timer) {
@@ -75,7 +79,7 @@ export async function pauseOfflineDownload(
     webTimers.delete(item.id);
   }
   await upsertDownload({ ...item, status: 'paused' });
-  onProgress(item.id, item.progress, 'paused');
+  onProgress?.(item.id, item.progress, 'paused');
 }
 
 export async function removeOfflineDownload(item: DownloadItem): Promise<void> {

@@ -13,6 +13,7 @@ import {
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import * as LocalAuthentication from 'expo-local-authentication';
 import { PrismIcon, PrismSymbolName } from '@/components/PrismIcon';
 import { PrismPressable } from '@/components/PrismPressable';
 import { usePrismStore } from '@/store/usePrismStore';
@@ -88,6 +89,7 @@ export default function SettingsScreen() {
   const {
     profiles,
     activeProfileId,
+    catalogVersion,
     favorites,
     downloads,
     yadif2xEnabled,
@@ -170,7 +172,7 @@ export default function SettingsScreen() {
       return;
     }
     getAllCategoriesForProfile(activeProfileId).then(setCats).catch(() => {});
-  }, [activeProfileId]);
+  }, [activeProfileId, catalogVersion]);
 
   const handleResync = async () => {
     const state = usePrismStore.getState();
@@ -250,6 +252,10 @@ export default function SettingsScreen() {
       const flags = await listCategoryFlagsForBackup();
       const prog = await listWatchProgress(10);
       await hydrate();
+      bumpCatalogVersion();
+      if (activeProfileId) {
+        getAllCategoriesForProfile(activeProfileId).then(setCats).catch(() => {});
+      }
       Alert.alert(
         'Yedek yüklendi',
         `${payload.profiles.length} profil, ${flags.hiddenCategoryIds.length} gizli kategori, ${prog.length} izleme kaydı aktarıldı.`
@@ -263,6 +269,10 @@ export default function SettingsScreen() {
     try {
       const payload = await restoreAutoLocalBackup();
       await hydrate();
+      bumpCatalogVersion();
+      if (activeProfileId) {
+        getAllCategoriesForProfile(activeProfileId).then(setCats).catch(() => {});
+      }
       Alert.alert(
         'Otomatik Yedek Yüklendi',
         `${payload.profiles.length} profil ve ${payload.watchProgress?.length ?? 0} izleme kaydı geri yüklendi.`
@@ -649,44 +659,7 @@ export default function SettingsScreen() {
                 <Text style={styles.subText} numberOfLines={1}>
                   {c.name}
                 </Text>
-                {activeProfile ? (
-              <View style={styles.pingBanner}>
-                <View style={styles.pingLeft}>
-                  <View
-                    style={[
-                      styles.pingDot,
-                      {
-                        backgroundColor: pinging
-                          ? PRISM_COLORS.textSecondary
-                          : pingResult?.tier === 'excellent'
-                            ? PRISM_COLORS.iosGreen
-                            : pingResult?.tier === 'medium'
-                              ? '#FFD60A'
-                              : PRISM_COLORS.liveRed,
-                      },
-                    ]}
-                  />
-                  <Text style={styles.pingText} numberOfLines={1}>
-                    {pinging
-                      ? 'Sunucu gecikmesi ölçülüyor...'
-                      : pingResult
-                        ? `Ping Testi: ${pingResult.label}`
-                        : 'Ping Testi'}
-                  </Text>
-                </View>
-                <PrismPressable
-                  style={styles.pingRefreshBtn}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    void runServerPing();
-                  }}
-                  disabled={pinging}
-                >
-                  <Text style={styles.pingRefreshText}>{pinging ? '...' : 'Ölç'}</Text>
-                </PrismPressable>
-              </View>
-            ) : null}
-            <View style={styles.inlineActions}>
+                <View style={styles.inlineActions}>
                   <PrismPressable
                     onPress={async () => {
                       await updateCategoryFlags(c.id, { isHidden: !c.isHidden });
@@ -698,6 +671,16 @@ export default function SettingsScreen() {
                   </PrismPressable>
                   <PrismPressable
                     onPress={async () => {
+                      if (c.isLocked && Platform.OS !== 'web') {
+                        const hasHw = await LocalAuthentication.hasHardwareAsync().catch(() => false);
+                        if (hasHw) {
+                          const auth = await LocalAuthentication.authenticateAsync({
+                            promptMessage: 'Kategori kilidini kaldırmak için doğrulayın',
+                            cancelLabel: 'İptal',
+                          }).catch(() => ({ success: false }));
+                          if (!auth.success) return;
+                        }
+                      }
                       await updateCategoryFlags(c.id, { isLocked: !c.isLocked });
                       setCats(await getAllCategoriesForProfile(activeProfileId!));
                       bumpCatalogVersion();
@@ -827,43 +810,6 @@ export default function SettingsScreen() {
                 ? `Otomatik Yerel Yedek: ${autoBackupInfo.modifiedAt || 'Mevcut'} (Dosyalar > PrismTV)`
                 : 'Hesap, favori veya izleme geçmişi değiştiğinde otomatik yerel yedek oluşturulur.'}
             </Text>
-            {activeProfile ? (
-              <View style={styles.pingBanner}>
-                <View style={styles.pingLeft}>
-                  <View
-                    style={[
-                      styles.pingDot,
-                      {
-                        backgroundColor: pinging
-                          ? PRISM_COLORS.textSecondary
-                          : pingResult?.tier === 'excellent'
-                            ? PRISM_COLORS.iosGreen
-                            : pingResult?.tier === 'medium'
-                              ? '#FFD60A'
-                              : PRISM_COLORS.liveRed,
-                      },
-                    ]}
-                  />
-                  <Text style={styles.pingText} numberOfLines={1}>
-                    {pinging
-                      ? 'Sunucu gecikmesi ölçülüyor...'
-                      : pingResult
-                        ? `Ping Testi: ${pingResult.label}`
-                        : 'Ping Testi'}
-                  </Text>
-                </View>
-                <PrismPressable
-                  style={styles.pingRefreshBtn}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    void runServerPing();
-                  }}
-                  disabled={pinging}
-                >
-                  <Text style={styles.pingRefreshText}>{pinging ? '...' : 'Ölç'}</Text>
-                </PrismPressable>
-              </View>
-            ) : null}
             <View style={styles.inlineActions}>
               <PrismPressable style={styles.inlinePill} onPress={handleExportBackup}>
                 <PrismIcon name="square.and.arrow.up" size={14} color="#FFFFFF" />

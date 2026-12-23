@@ -45,3 +45,19 @@ export async function exportPrismBackup(opts: {
 export async function importPrismBackup(): Promise<PrismBackupPayload | null> {
   return null;
 }
+
+export function scheduleAutoLocalBackup(_delayMs = 2500): void {}
+
+export async function writeAutoLocalBackupNow(): Promise<void> {}
+
+export async function getAutoLocalBackupInfo(): Promise<{
+  exists: boolean;
+  updatedAt?: string;
+  sizeBytes?: number;
+}> {
+  return { exists: false };
+}
+
+export async function restoreAutoLocalBackup(): Promise<PrismBackupPayload> {
+  throw new Error('Otomatik yerel yedek yalnızca iOS cihazda desteklenir.');
+}

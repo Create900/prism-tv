@@ -15,6 +15,7 @@ import {
   getOfflineStorageStats,
   pauseOfflineDownload,
   removeOfflineDownload,
+  resolveLocalDownloadUri,
   resumeOfflineDownload,
   startOfflineDownload,
 } from '@/services/downloadManager';
@@ -37,36 +38,46 @@ export default function ArchiveTabScreen() {
   const [diskStats, setDiskStats] = useState({ usedBytes: 0, freeBytes: 0, totalBytes: 0 });
   const [progressMap, setProgressMap] = useState<Record<string, WatchProgress>>({});
 
-  const refreshDiskStats = useCallback(() => {
-    getOfflineStorageStats(downloads)
+  const doneDownloadsCount = useMemo(
+    () => downloads.filter((d) => d.status === 'done').length,
+    [downloads]
+  );
+
+  const refreshDiskAndProgress = useCallback(() => {
+    const currentDownloads = usePrismStore.getState().downloads;
+    getOfflineStorageStats(currentDownloads)
       .then(setDiskStats)
       .catch(() => {});
-  }, [downloads]);
+    if (currentDownloads.length === 0) {
+      setProgressMap({});
+      return;
+    }
+    if (autoDeleteWatchedDownloads) {
+      cleanupAllWatchedOfflineDownloads(
+        currentDownloads,
+        getWatchProgressForStream,
+        removeDownloadState
+      ).catch(() => {});
+    }
+    Promise.all(
+      currentDownloads.map(
+        async (d) => [d.streamId, await getWatchProgressForStream(d.streamId)] as const
+      )
+    )
+      .then((entries) => {
+        const next: Record<string, WatchProgress> = {};
+        for (const [sid, wp] of entries) {
+          if (wp) next[sid] = wp;
+        }
+        setProgressMap(next);
+      })
+      .catch(() => {});
+  }, [autoDeleteWatchedDownloads, removeDownloadState]);
 
   useFocusEffect(
     useCallback(() => {
-      refreshDiskStats();
-      if (downloads.length === 0) {
-        setProgressMap({});
-        return;
-      }
-      if (autoDeleteWatchedDownloads) {
-        cleanupAllWatchedOfflineDownloads(downloads, getWatchProgressForStream, removeDownloadState).catch(
-          () => {}
-        );
-      }
-      Promise.all(
-        downloads.map(async (d) => [d.streamId, await getWatchProgressForStream(d.streamId)] as const)
-      )
-        .then((entries) => {
-          const next: Record<string, WatchProgress> = {};
-          for (const [sid, wp] of entries) {
-            if (wp) next[sid] = wp;
-          }
-          setProgressMap(next);
-        })
-        .catch(() => {});
-    }, [refreshDiskStats, downloads, autoDeleteWatchedDownloads, removeDownloadState])
+      refreshDiskAndProgress();
+    }, [refreshDiskAndProgress, doneDownloadsCount])
   );
 
   const storageSummary = useMemo(() => {
@@ -113,7 +124,8 @@ export default function ArchiveTabScreen() {
           const seasonNum = m ? Number(m[1]) : 1;
           const episodeNum = m ? Number(m[2]) : 0;
           const epId = d.streamId.slice(basePrefix.length);
-          const extMatch = d.localUri.match(/\.([a-z0-9]+)(?:\?|$)/i);
+          const resolvedUri = resolveLocalDownloadUri(d.localUri);
+          const extMatch = resolvedUri.match(/\.([a-z0-9]+)(?:\?|$)/i);
           return {
             id: epId,
             seasonNum,
@@ -121,7 +133,7 @@ export default function ArchiveTabScreen() {
             title: d.title,
             durationLabel: '',
             plot: '',
-            streamUrl: d.localUri,
+            streamUrl: resolvedUri,
             stillUrl: d.backdropUrl,
             containerExt: extMatch ? extMatch[1].toLowerCase() : undefined,
           } satisfies SeriesEpisode;
@@ -129,6 +141,7 @@ export default function ArchiveTabScreen() {
         parsed.sort((a, b) => a.seasonNum - b.seasonNum || a.episodeNum - b.episodeNum);
         if (parsed.length > 0) offlineQueue = parsed;
       }
+      const resolvedMainUri = resolveLocalDownloadUri(item.localUri);
       setNowPlaying(
         {
           id: item.streamId,
@@ -136,9 +149,9 @@ export default function ArchiveTabScreen() {
           categoryId: 'offline',
           kind: epMatch ? 'series' : 'movie',
           name: item.title,
-          streamUrl: item.localUri,
+          streamUrl: resolvedMainUri,
           backdropUrl: item.backdropUrl,
-          engineHint: isAvPlayerFile(item.localUri) ? 'AVPlayer' : 'VLCKit',
+          engineHint: isAvPlayerFile(resolvedMainUri) ? 'AVPlayer' : 'VLCKit',
         },
         { seekSec, episodeQueue: offlineQueue }
       );
@@ -320,7 +333,7 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 16,
-    paddingBottom: 124,
+    paddingBottom: 150,
     gap: 24,
   },
   header: {

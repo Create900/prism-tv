@@ -38,6 +38,8 @@ export interface PrismVlcViewProps extends ViewProps {
   onProgress?: (event: { nativeEvent: { currentTime: number; duration: number } }) => void;
   onBuffering?: (event: { nativeEvent: { isBuffering: boolean; buffering: number } }) => void;
   onStats?: (event: { nativeEvent: VlcStats }) => void;
+  onEnded?: () => void;
+  onPausedBySystem?: () => void;
   onTracksLoaded?: (event: {
     nativeEvent: { audioTracks: VlcTrack[]; subtitleTracks: VlcTrack[] };
   }) => void;
@@ -116,6 +118,7 @@ if (Platform.OS === 'ios' || Platform.OS === 'android') {
 }
 
 export const PrismBgDownload: PrismBgDownloadNative | null = NativePrismBgModule;
+export const isNativeVlcAvailable = Boolean(NativePrismVlcView);
 
 export const PrismVlcView = React.forwardRef<PrismVlcViewRef, PrismVlcViewProps>(
   (props, ref) => {

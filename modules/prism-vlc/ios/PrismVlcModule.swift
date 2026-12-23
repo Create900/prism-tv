@@ -49,7 +49,7 @@ public final class PrismVlcModule: Module {
     }
 
     View(PrismVlcView.self) {
-      Events("onLoad", "onError", "onProgress", "onTracksLoaded", "onStats")
+      Events("onLoad", "onError", "onProgress", "onTracksLoaded", "onStats", "onEnded", "onPausedBySystem")
 
       Prop("sourceUrl") { (view: PrismVlcView, url: String) in
         view.setSourceUrl(url)

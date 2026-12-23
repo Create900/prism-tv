@@ -68,6 +68,7 @@ export default function DetailScreen() {
   const [loading, setLoading] = useState(true);
   const [epLoading, setEpLoading] = useState(false);
   const [tmdbMeta, setTmdbMeta] = useState<TmdbEnrichment | null>(null);
+  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!targetId) {
@@ -89,17 +90,18 @@ export default function DetailScreen() {
             })
             .catch(() => {});
         }
-        if (!stream || !activeProfile || activeProfile.type !== 'xtream' || !stream.remoteId) {
+        const profile = usePrismStore.getState().profiles.find((p) => p.id === activeProfileId) ?? null;
+        if (!stream || !profile || profile.type !== 'xtream' || !stream.remoteId) {
           return;
         }
         if (stream.kind === 'movie') {
-          const info = await fetchXtreamVodInfo(activeProfile, stream.remoteId);
+          const info = await fetchXtreamVodInfo(profile, stream.remoteId);
           if (!cancelled) setVodInfo(info);
         } else if (stream.kind === 'series') {
           setEpLoading(true);
           try {
             const [eps, epProg] = await Promise.all([
-              fetchXtreamSeriesEpisodes(activeProfile, stream.remoteId),
+              fetchXtreamSeriesEpisodes(profile, stream.remoteId),
               getWatchProgressForSeries(stream.id),
             ]);
             if (cancelled) return;
@@ -119,7 +121,7 @@ export default function DetailScreen() {
     return () => {
       cancelled = true;
     };
-  }, [targetId, activeProfile, tmdbApiKey]);
+  }, [targetId, activeProfileId, tmdbApiKey]);
 
   const seasons = useMemo(() => {
     const s = new Set<number>();
@@ -134,27 +136,31 @@ export default function DetailScreen() {
 
   const isFav = item ? favorites.includes(item.id) : false;
 
-  const handlePlayMain = () => {
+  const playMainWithSeek = (forceRestart: boolean) => {
     if (!item) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     if (item.kind === 'series' && currentSeasonEps.length > 0) {
       const firstEp = currentSeasonEps[0];
+      const epStreamId = `${item.id}_ep_${firstEp.id}`;
       const epStream: StreamItem = {
         ...item,
-        id: firstEp.id,
+        id: epStreamId,
         name: `${item.name} · S${firstEp.seasonNum} B${firstEp.episodeNum}`,
         streamUrl: firstEp.streamUrl,
         containerExt: firstEp.containerExt,
       };
       setNowPlaying(epStream, {
-        seekSec: epProgressMap[firstEp.id]?.positionSec ?? 0,
+        seekSec: forceRestart ? 0 : (epProgressMap[epStreamId]?.positionSec ?? 0),
         episodeQueue: episodes,
       });
     } else {
-      setNowPlaying(item, { seekSec: progress?.positionSec ?? 0 });
+      setNowPlaying(item, { seekSec: forceRestart ? 0 : (progress?.positionSec ?? 0) });
     }
     router.push('/player');
   };
+
+  const handlePlayMain = () => playMainWithSeek(false);
+  const handleRestartMain = () => playMainWithSeek(true);
 
   const formatEpisodeDownloadTitle = (seriesName: string, ep: SeriesEpisode) => {
     const sPad = String(ep.seasonNum).padStart(2, '0');
@@ -176,13 +182,13 @@ export default function DetailScreen() {
       );
     const epStream: StreamItem = {
       ...item,
-      id: ep.id,
+      id: epStreamId,
       name: `${item.name} · S${ep.seasonNum} B${ep.episodeNum}`,
       streamUrl: matchedOffline?.localUri || ep.streamUrl,
       containerExt: ep.containerExt,
     };
     setNowPlaying(epStream, {
-      seekSec: epProgressMap[ep.id]?.positionSec ?? 0,
+      seekSec: epProgressMap[epStreamId]?.positionSec ?? 0,
       episodeQueue: episodes,
     });
     router.push('/player');
@@ -193,14 +199,25 @@ export default function DetailScreen() {
     const targetEp = item.kind === 'series' && currentSeasonEps.length > 0 ? currentSeasonEps[0] : null;
     const url = targetEp ? targetEp.streamUrl : item.streamUrl;
     if (!url || isHlsDownloadUrl(url)) {
+      setDownloadNotice('Canlı veya HLS (.m3u8) akışlar indirilemez.');
       Alert.alert('İndirme', 'Canlı veya HLS akışları doğrudan indirilemez.');
       return;
     }
     const streamId = targetEp ? `${item.id}_ep_${targetEp.id}` : item.id;
+    const dlId = targetEp ? `dl-${item.id}-ep-${targetEp.id}` : `dl-${item.id}`;
+    const existingDl = downloads.find((d) => d.id === dlId || d.streamId === streamId);
+    if (existingDl && (existingDl.status === 'downloading' || existingDl.status === 'done')) {
+      const msg =
+        existingDl.status === 'done'
+          ? 'Bu içerik zaten Arşiv sekmesine indirilmiş.'
+          : 'Bu içerik şu anda indiriliyor.';
+      setDownloadNotice(msg);
+      Alert.alert('Zaten Listede', msg);
+      return;
+    }
     const title = targetEp
       ? `${item.name} · S${targetEp.seasonNum} B${targetEp.episodeNum}`
       : item.name;
-    const dlId = targetEp ? `dl-${item.id}-ep-${targetEp.id}` : `dl-${Date.now()}`;
     const dlItem: DownloadItem = {
       id: dlId,
       streamId,
@@ -214,6 +231,7 @@ export default function DetailScreen() {
       status: 'downloading',
     };
     upsertDownloadState(dlItem);
+    setDownloadNotice(`${title} Arşiv'e indiriliyor...`);
     Alert.alert('İndirme Başladı', `${title} Arşiv sekmesine eklendi.`);
     await startOfflineDownload(dlItem, (id, p, st, extra) =>
       updateDownloadProgress(id, p, st, extra)
@@ -496,13 +514,48 @@ export default function DetailScreen() {
 
       {/* Main Body */}
       <View style={styles.body}>
+        {downloadNotice ? (
+          <Text style={{ color: '#D4AF7A', fontSize: 13, fontWeight: '600' }}>
+            {downloadNotice}
+          </Text>
+        ) : null}
         <View style={styles.actionRow}>
-          <PrismPressable style={[styles.primaryPill, tmdbMeta?.trailerUrl ? styles.primaryPillFlex : null]} onPress={handlePlayMain}>
-            <PrismIcon name="play.fill" size={16} color="#000000" />
-            <Text style={styles.primaryPillText}>
-              {item.kind === 'series' ? 'Bölümü Oynat' : 'Oynat'}
-            </Text>
-          </PrismPressable>
+          {(() => {
+            const firstEpId =
+              item.kind === 'series' && currentSeasonEps.length > 0
+                ? `${item.id}_ep_${currentSeasonEps[0].id}`
+                : null;
+            const activeProg = firstEpId ? epProgressMap[firstEpId] : progress;
+            const canResume = Boolean(
+              activeProg && activeProg.positionSec > 5 && !activeProg.completed
+            );
+            return (
+              <>
+                <PrismPressable
+                  style={[styles.primaryPill, (tmdbMeta?.trailerUrl || canResume) ? styles.primaryPillFlex : null]}
+                  onPress={handlePlayMain}
+                >
+                  <PrismIcon name="play.fill" size={16} color="#000000" />
+                  <Text style={styles.primaryPillText}>
+                    {canResume
+                      ? 'İzlemeye Devam Et'
+                      : item.kind === 'series'
+                        ? 'Bölümü Oynat'
+                        : 'Oynat'}
+                  </Text>
+                </PrismPressable>
+
+                {canResume ? (
+                  <PrismPressable onPress={handleRestartMain} accessibilityLabel="Baştan Başla">
+                    <LiquidGlassSurface style={styles.trailerPill} interactive>
+                      <PrismIcon name="arrow.triangle.2.circlepath" size={15} color="#FFFFFF" />
+                      <Text style={styles.trailerPillText}>Baştan Başla</Text>
+                    </LiquidGlassSurface>
+                  </PrismPressable>
+                ) : null}
+              </>
+            );
+          })()}
 
           {tmdbMeta?.trailerUrl ? (
             <PrismPressable onPress={handleOpenTrailer} accessibilityLabel="Fragmanı İzle">
@@ -585,12 +638,12 @@ export default function DetailScreen() {
             ) : (
               <View style={styles.epList}>
                 {currentSeasonEps.map((ep) => {
-                  const wp = epProgressMap[ep.id];
+                  const epStreamId = `${item.id}_ep_${ep.id}`;
+                  const wp = epProgressMap[epStreamId];
                   const pct =
                     wp && wp.durationSec > 0
                       ? Math.max(0.06, Math.min(1, wp.positionSec / wp.durationSec))
                       : 0;
-                  const epStreamId = `${item.id}_ep_${ep.id}`;
                   const epDlId = `dl-${item.id}-ep-${ep.id}`;
                   const epDownload = downloads.find(
                     (d) => d.id === epDlId || d.streamId === epStreamId

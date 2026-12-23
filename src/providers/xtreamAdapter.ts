@@ -370,7 +370,8 @@ export async function fetchXtreamSeriesEpisodes(
   const episodes: SeriesEpisode[] = [];
   const seasonsObj = data?.episodes || {};
   for (const seasonKey of Object.keys(seasonsObj)) {
-    const seasonNum = Number(seasonKey) || 1;
+    const parsedSeason = Number(seasonKey);
+    const seasonNum = Number.isFinite(parsedSeason) && parsedSeason >= 0 ? parsedSeason : 1;
     const epList = Array.isArray(seasonsObj[seasonKey]) ? seasonsObj[seasonKey] : [];
     for (const ep of epList) {
       const ext = String(ep.container_extension || 'mkv').toLowerCase();

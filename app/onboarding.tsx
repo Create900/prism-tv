@@ -48,7 +48,8 @@ export default function OnboardingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isTablet } = useTabletLayout();
-  const { liveFormat, userAgent, refreshProfiles, bumpCatalogVersion } = usePrismStore();
+  const { liveFormat, userAgent, refreshProfiles, setActiveProfileId, bumpCatalogVersion } =
+    usePrismStore();
 
   const [step, setStep] = useState<'connect' | 'filter'>('connect');
   const [ptype, setPtype] = useState<ProviderType>('xtream');
@@ -60,11 +61,16 @@ export default function OnboardingScreen() {
 
   const [busy, setBusy] = useState(false);
   const [progressLabel, setProgressLabel] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
   const [accountInfo, setAccountInfo] = useState<XtreamAccountInfo | null>(null);
   const [syncedCats, setSyncedCats] = useState<Category[]>([]);
+  const [syncedProfileId, setSyncedProfileId] = useState<string | null>(null);
 
   const finishOnboarding = async () => {
     await refreshProfiles();
+    if (syncedProfileId) {
+      await setActiveProfileId(syncedProfileId);
+    }
     bumpCatalogVersion();
     if (router.canDismiss()) router.dismissAll();
     else router.replace('/(tabs)');
@@ -100,6 +106,7 @@ export default function OnboardingScreen() {
       };
       await upsertProfile(profile);
       await setPref('activeProfileId', profile.id);
+      setSyncedProfileId(profile.id);
       setSyncedCats(parsed.categories);
       setStep('filter');
     } catch (e: any) {
@@ -110,11 +117,14 @@ export default function OnboardingScreen() {
   };
 
   const handleConnect = async () => {
+    setErrorMsg('');
     if (!serverUrl.trim()) {
+      setErrorMsg('Sunucu URL adresini girin.');
       Alert.alert('Eksik bilgi', 'Sunucu URL adresini girin.');
       return;
     }
     if (ptype === 'stalker' && !validateMacAddress(macAddress)) {
+      setErrorMsg('MAC adresi 00:1A:79:XX:XX:XX formatında olmalıdır.');
       Alert.alert('Geçersiz MAC', 'MAC adresi 00:1A:79:XX:XX:XX formatında olmalıdır.');
       return;
     }
@@ -139,10 +149,13 @@ export default function OnboardingScreen() {
       };
       const res = await syncUnifiedProvider(profile, liveFormat, (lbl) => setProgressLabel(lbl));
       setAccountInfo(res.accountInfo ?? null);
+      setSyncedProfileId(profile.id);
       setSyncedCats(res.categories);
       setStep('filter');
     } catch (e: any) {
-      Alert.alert('Bağlantı hatası', e?.message || 'Sunucuya bağlanılamadı.');
+      const msg = e?.message || 'Sunucuya bağlanılamadı.';
+      setErrorMsg(msg);
+      Alert.alert('Bağlantı hatası', msg);
     } finally {
       setBusy(false);
       setProgressLabel('');
@@ -186,6 +199,18 @@ export default function OnboardingScreen() {
       >
         {step === 'connect' ? (
           <>
+            {router.canGoBack() ? (
+              <PrismPressable
+                onPress={() => router.back()}
+                style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}
+                accessibilityLabel="Geri"
+              >
+                <PrismIcon name="chevron.left" size={16} color={PRISM_COLORS.textSecondary} />
+                <Text style={{ color: PRISM_COLORS.textSecondary, fontSize: 14, fontWeight: '600' }}>
+                  Geri
+                </Text>
+              </PrismPressable>
+            ) : null}
             {/* Real PrismTV App Icon (72x72, borderRadius 18) + Title */}
             <View style={styles.heroHeader}>
               <Image
@@ -302,6 +327,12 @@ export default function OnboardingScreen() {
                     <PrismIcon name="doc.text" size={16} color="#FFFFFF" />
                     <Text style={styles.filePickerText}>Cihazdan .m3u / .m3u8 Dosyası Seç</Text>
                   </PrismPressable>
+                ) : null}
+
+                {errorMsg ? (
+                  <Text style={{ color: '#FF453A', fontSize: 13, fontWeight: '500' }}>
+                    {errorMsg}
+                  </Text>
                 ) : null}
 
                 <PrismPressable

@@ -1,4 +1,4 @@
-import React, { useImperativeHandle } from 'react';
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import { StyleSheet, Text, View, ViewProps } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -36,7 +36,10 @@ export interface PrismVlcViewProps extends ViewProps {
   onLoad?: (event: { nativeEvent: { engine: string; yadif2x: boolean } }) => void;
   onError?: (event: { nativeEvent: { message: string } }) => void;
   onProgress?: (event: { nativeEvent: { currentTime: number; duration: number } }) => void;
+  onBuffering?: (event: { nativeEvent: { isBuffering: boolean; buffering: number } }) => void;
   onStats?: (event: { nativeEvent: VlcStats }) => void;
+  onEnded?: () => void;
+  onPausedBySystem?: () => void;
   onTracksLoaded?: (event: {
     nativeEvent: { audioTracks: VlcTrack[]; subtitleTracks: VlcTrack[] };
   }) => void;
@@ -48,15 +51,59 @@ export interface PrismVlcViewRef {
 }
 
 export const PrismBgDownload = null;
+export const isNativeVlcAvailable = false;
 
 export const PrismVlcView = React.forwardRef<PrismVlcViewRef, PrismVlcViewProps>(
-  ({ style, paused, muted, aspectRatio = 'contain', smoothMotionMode = 'smooth60', onLoad, onTracksLoaded }, ref) => {
+  (
+    {
+      style,
+      sourceUrl,
+      paused = false,
+      muted = false,
+      volume = 1,
+      aspectRatio = 'contain',
+      smoothMotionMode = 'smooth60',
+      playbackRate = 1,
+      onLoad,
+      onError,
+      onProgress,
+      onEnded,
+      onTracksLoaded,
+    },
+    ref
+  ) => {
+    const videoRef = useRef<HTMLVideoElement | null>(null);
+    const isDirectVideo = /\.(mp4|m4v|webm|mov)(\?|$)/i.test(sourceUrl || '');
+
     useImperativeHandle(ref, () => ({
-      seekTo: async () => {},
+      seekTo: async (seconds: number) => {
+        if (videoRef.current && Number.isFinite(seconds)) {
+          videoRef.current.currentTime = Math.max(0, seconds);
+        }
+      },
       takeSnapshot: async () => true,
     }));
 
-    React.useEffect(() => {
+    useEffect(() => {
+      const v = videoRef.current;
+      if (!v || !isDirectVideo) return;
+      if (paused) {
+        v.pause();
+      } else {
+        v.play().catch(() => {});
+      }
+    }, [paused, isDirectVideo, sourceUrl]);
+
+    useEffect(() => {
+      const v = videoRef.current;
+      if (!v || !isDirectVideo) return;
+      v.muted = Boolean(muted);
+      v.volume = Math.max(0, Math.min(1, volume));
+      v.playbackRate = playbackRate || 1;
+    }, [muted, volume, playbackRate, isDirectVideo]);
+
+    useEffect(() => {
+      if (isDirectVideo) return;
       const timer = setTimeout(() => {
         onLoad?.({ nativeEvent: { engine: 'VLCKit (Web Preview)', yadif2x: false } });
         onTracksLoaded?.({
@@ -74,7 +121,45 @@ export const PrismVlcView = React.forwardRef<PrismVlcViewRef, PrismVlcViewProps>
         });
       }, 200);
       return () => clearTimeout(timer);
-    }, [onLoad, onTracksLoaded]);
+    }, [isDirectVideo, sourceUrl]);
+
+    if (isDirectVideo) {
+      const objectFit =
+        aspectRatio === 'fill' ? 'cover' : aspectRatio === 'stretch' ? 'fill' : 'contain';
+      return (
+        <View style={[styles.videoHost, style]}>
+          <video
+            ref={videoRef}
+            src={sourceUrl}
+            autoPlay={!paused}
+            muted={muted}
+            playsInline
+            style={{ width: '100%', height: '100%', objectFit, backgroundColor: '#000' }}
+            onLoadedMetadata={(e) => {
+              const el = e.currentTarget;
+              onLoad?.({ nativeEvent: { engine: 'VLCKit (Web Video)', yadif2x: false } });
+              onProgress?.({
+                nativeEvent: {
+                  currentTime: el.currentTime || 0,
+                  duration: Number.isFinite(el.duration) ? el.duration : 0,
+                },
+              });
+            }}
+            onTimeUpdate={(e) => {
+              const el = e.currentTarget;
+              onProgress?.({
+                nativeEvent: {
+                  currentTime: el.currentTime || 0,
+                  duration: Number.isFinite(el.duration) ? el.duration : 0,
+                },
+              });
+            }}
+            onEnded={() => onEnded?.()}
+            onError={() => onError?.({ nativeEvent: { message: 'Web video yüklenemedi.' } })}
+          />
+        </View>
+      );
+    }
 
     return (
       <View style={[styles.previewBox, style]}>
@@ -109,6 +194,10 @@ export const PrismVlcView = React.forwardRef<PrismVlcViewRef, PrismVlcViewProps>
 PrismVlcView.displayName = 'PrismVlcView';
 
 const styles = StyleSheet.create({
+  videoHost: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
   previewBox: {
     flex: 1,
     backgroundColor: '#050608',

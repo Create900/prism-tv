@@ -56,6 +56,9 @@ const EpgChannelCard = React.memo(function EpgChannelCard({
   onLongPress,
 }: EpgCardProps) {
   const [imgErr, setImgErr] = useState(false);
+  useEffect(() => {
+    setImgErr(false);
+  }, [item.id, item.logoUrl]);
   const programTitle = epg?.nowTitle || item.epgNow || 'Canlı Yayın';
   const progress = Math.max(0.08, Math.min(1, epg?.progress ?? item.epgProgress ?? 0.55));
   const timeRange = item.durationLabel || 'Canlı Akış';
@@ -133,6 +136,7 @@ export default function LiveTvScreen() {
   const [hasMore, setHasMore] = useState(true);
   const offsetRef = useRef(0);
   const fetchingRef = useRef(false);
+  const requestSeqRef = useRef(0);
 
   const activeProfile = useMemo(
     () => profiles.find((p) => p.id === activeProfileId) ?? null,
@@ -140,6 +144,7 @@ export default function LiveTvScreen() {
   );
 
   useEffect(() => {
+    setEpgMap({});
     if (!activeProfileId) return;
     getCategoriesByKind(activeProfileId, 'live', false).then(setCats).catch(() => {});
   }, [activeProfileId, catalogVersion]);
@@ -152,6 +157,7 @@ export default function LiveTvScreen() {
         return;
       }
       if (!reset && (fetchingRef.current || !hasMore)) return;
+      const reqId = reset ? ++requestSeqRef.current : requestSeqRef.current;
       fetchingRef.current = true;
       if (reset) {
         offsetRef.current = 0;
@@ -166,14 +172,17 @@ export default function LiveTvScreen() {
           limit: PAGE_SIZE,
           offset: offsetRef.current,
         });
+        if (reqId !== requestSeqRef.current) return;
         offsetRef.current += page.length;
         setHasMore(page.length >= PAGE_SIZE);
         setChannels((prev) => (reset ? page : [...prev, ...page]));
       } catch {
-        if (reset) setChannels([]);
+        if (reset && reqId === requestSeqRef.current) setChannels([]);
       } finally {
-        fetchingRef.current = false;
-        setLoading(false);
+        if (reqId === requestSeqRef.current) {
+          fetchingRef.current = false;
+          setLoading(false);
+        }
       }
     },
     [activeProfileId, filter, unlockedCategoryIds, hasMore]
@@ -181,7 +190,7 @@ export default function LiveTvScreen() {
 
   useEffect(() => {
     loadChannels(true);
-  }, [activeProfileId, filter, catalogVersion]);
+  }, [activeProfileId, filter, catalogVersion, unlockedCategoryIds]);
 
   // Enrich visible Xtream channels with short EPG
   useEffect(() => {
@@ -345,7 +354,7 @@ export default function LiveTvScreen() {
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.listContent, isTablet && { paddingBottom: 32 }]}
           onEndReached={() => {
-            if (filter === 'all') loadChannels(false);
+            if (filter === 'all' || filter === 'fav') loadChannels(false);
           }}
           onEndReachedThreshold={0.4}
           renderItem={({ item, index }) => (
@@ -435,7 +444,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingBottom: 124,
+    paddingBottom: 150,
   },
   gridCell: {
     flex: 1,

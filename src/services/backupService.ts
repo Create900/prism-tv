@@ -77,6 +77,7 @@ async function applyParsedBackup(parsed: PrismBackupPayload): Promise<PrismBacku
       uiAnimationMode: parsed.preferences.uiAnimationMode || 'subtle',
       liveFormat: parsed.preferences.liveFormat || 'ts',
       openSubtitlesApiKey: parsed.preferences.openSubtitlesApiKey || '',
+      tmdbApiKey: parsed.preferences.tmdbApiKey || '',
       autoDeleteWatchedDownloads: Boolean(parsed.preferences.autoDeleteWatchedDownloads),
     },
   });
@@ -149,7 +150,7 @@ export function scheduleAutoLocalBackup(delayMs = 2500): void {
 
 export async function writeAutoLocalBackupNow(): Promise<void> {
   if (!FileSystem.documentDirectory) return;
-  const [profiles, favorites, watchProgress, flags, activeProfileId, userAgent, yadif, motion, uiAnim, fmt, osKey, autoDel] =
+  const [profiles, favorites, watchProgress, flags, activeProfileId, userAgent, yadif, motion, uiAnim, fmt, osKey, tmdbKey, autoDel] =
     await Promise.all([
       listProfiles(),
       listFavoriteIds(),
@@ -162,6 +163,7 @@ export async function writeAutoLocalBackupNow(): Promise<void> {
       getPref('uiAnimationMode', 'subtle'),
       getPref('liveFormat', 'ts'),
       getPref('openSubtitlesApiKey', ''),
+      getPref('tmdbApiKey', ''),
       getPref('autoDeleteWatchedDownloads', '0'),
     ]);
 
@@ -181,6 +183,7 @@ export async function writeAutoLocalBackupNow(): Promise<void> {
       uiAnimationMode: (uiAnim as UiAnimationMode) || 'subtle',
       liveFormat: (fmt as LiveStreamFormat) || 'ts',
       openSubtitlesApiKey: osKey || '',
+      tmdbApiKey: tmdbKey || '',
       autoDeleteWatchedDownloads: autoDel === '1',
     },
   });

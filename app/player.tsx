@@ -101,7 +101,7 @@ export default function PlayerScreen() {
     setNowPlaying,
     setActiveEngine,
     setIsPlaying,
-    toggleYadif2x,
+    setSmoothMotionMode,
     setAspectRatioMode,
     setExternalSubtitle,
     setSubtitleDelayMs,
@@ -120,7 +120,10 @@ export default function PlayerScreen() {
   const [progressState, setProgressState] = useState({ currentTime: 0, duration: 0 });
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
   const [isHold2x, setIsHold2x] = useState(false);
+  const isHold2xRef = useRef(false);
   const savedRateRef = useRef<number>(1.0);
+  const [scrubRatio, setScrubRatio] = useState<number | null>(null);
+  const lastSeekGuardRef = useRef<{ targetSec: number; atMs: number } | null>(null);
   const [volume, setVolume] = useState<number>(1.0);
   const volumeRef = useRef<number>(1.0);
   const [brightness, setBrightness] = useState<number>(0.7);
@@ -159,6 +162,7 @@ export default function PlayerScreen() {
   const [subIdx, setSubIdx] = useState<number | undefined>(undefined);
   const [subResults, setSubResults] = useState<OpenSubtitleResult[]>([]);
   const [subLoading, setSubLoading] = useState(false);
+  const [subHint, setSubHint] = useState<string | null>(null);
   const [altQualities, setAltQualities] = useState<StreamItem[]>([]);
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
   const [catchupPrograms, setCatchupPrograms] = useState<CatchupProgram[]>([]);
@@ -246,7 +250,10 @@ export default function PlayerScreen() {
       backdropUrl: offlineItem?.backdropUrl || nextEpisode.stillUrl || nowPlaying.backdropUrl,
       containerExt: ext,
       epgNow: nextEpisode.title,
-      engineHint: ext === 'mkv' || ext === 'avi' ? 'VLCKit' : 'AVPlayer',
+      engineHint:
+        ext === 'mkv' || ext === 'avi' || ext === 'ts' || ext === 'flv' || ext === 'm2ts'
+          ? 'VLCKit'
+          : 'AVPlayer',
     };
     setAutoNextCountdown(null);
     setNowPlaying(epStream, { episodeQueue: activeEpisodeQueue, seekSec: 0 });
@@ -551,7 +558,7 @@ export default function PlayerScreen() {
   }, [nowPlaying, nextEpisode, progressState, sleepTarget, autoNextDismissedId]);
 
   useEffect(() => {
-    if (autoNextCountdown === null) return;
+    if (autoNextCountdown === null || !isPlaying) return;
     if (autoNextCountdown <= 0) {
       playNextEpisode();
       return;
@@ -560,7 +567,7 @@ export default function PlayerScreen() {
       setAutoNextCountdown((c) => (c !== null ? c - 1 : null));
     }, 1000);
     return () => clearTimeout(t);
-  }, [autoNextCountdown, playNextEpisode]);
+  }, [autoNextCountdown, isPlaying, playNextEpisode]);
 
   useEffect(() => {
     if (!hudVisible || !isPlaying || drawerOpen || sleepMenuOpen) return;
@@ -644,31 +651,52 @@ export default function PlayerScreen() {
     }
   };
 
-  const handleSeek = (deltaSec: number) => {
-    Haptics.selectionAsync().catch(() => {});
+  const applySeekToSec = (targetSec: number) => {
+    const dur = progressRef.current.duration || progressState.duration;
+    const clamped = dur > 0 ? Math.max(0, Math.min(dur, targetSec)) : Math.max(0, targetSec);
+    lastSeekGuardRef.current = { targetSec: clamped, atMs: Date.now() };
+    progressRef.current = { currentTime: clamped, duration: dur };
+    setProgressState({ currentTime: clamped, duration: dur });
+
     if (activeEngine === 'AVPlayer') {
-      avPlayer.seekBy(deltaSec);
-    } else if (progressState.duration > 0) {
-      const next = Math.max(0, Math.min(progressState.duration, progressState.currentTime + deltaSec));
-      vlcRef.current?.seekTo(next);
+      avPlayer.currentTime = clamped;
+    } else {
+      vlcRef.current?.seekTo(clamped).catch(() => {});
     }
   };
 
-  const handleScrubPress = (e: GestureResponderEvent) => {
-    const w = seekBarWidthRef.current;
-    if (w <= 0 || progressState.duration <= 0) return;
-    const ratio = Math.max(0, Math.min(1, e.nativeEvent.locationX / w));
-    if (activeEngine === 'AVPlayer') {
-      avPlayer.currentTime = ratio * progressState.duration;
-    } else {
-      vlcRef.current?.seekTo(ratio * progressState.duration);
+  const handleSeek = (deltaSec: number) => {
+    Haptics.selectionAsync().catch(() => {});
+    const baseTime = progressRef.current.currentTime || progressState.currentTime;
+    const dur = progressRef.current.duration || progressState.duration;
+    if (activeEngine === 'AVPlayer' && dur <= 0) {
+      avPlayer.seekBy(deltaSec);
+      return;
     }
+    if (dur > 0) {
+      applySeekToSec(baseTime + deltaSec);
+    }
+  };
+
+  const handleScrubAtX = (locationX: number) => {
+    const w = seekBarWidthRef.current;
+    const dur = progressRef.current.duration || progressState.duration;
+    if (w <= 0 || dur <= 0) return;
+    const ratio = Math.max(0, Math.min(1, locationX / w));
+    applySeekToSec(ratio * dur);
   };
 
   const handleCycleAspect = () => {
     Haptics.selectionAsync().catch(() => {});
     const idx = ASPECT_MODES.indexOf(aspectMode);
     setAspectRatioMode(ASPECT_MODES[(idx + 1) % ASPECT_MODES.length]);
+  };
+
+  const handleCycleSmoothMotion = () => {
+    Haptics.selectionAsync().catch(() => {});
+    const order = ['off', 'smooth60', 'cinema120'] as const;
+    const idx = order.indexOf(smoothMotionMode);
+    setSmoothMotionMode(order[(idx + 1) % order.length]);
   };
 
   const handleCycleRate = () => {
@@ -690,19 +718,27 @@ export default function PlayerScreen() {
   };
 
   const isLive = nowPlaying.kind === 'live';
+  const isTimeshift = isLive && nowPlaying.streamUrl.includes('/timeshift/');
+  const isSeekableStream = !isLive || isTimeshift;
   const isLandscape = screenWidth > screenHeight;
   const hudTopOffset = isLandscape
     ? Math.max(Math.min(insets.top, 16), 12)
     : Math.max(insets.top + 8, 16);
+  const effectiveCurrentTime =
+    scrubRatio !== null && progressState.duration > 0
+      ? scrubRatio * progressState.duration
+      : progressState.currentTime;
   const progressRatio =
-    !isLive && progressState.duration > 0
-      ? Math.max(0, Math.min(1, progressState.currentTime / progressState.duration))
+    isSeekableStream && progressState.duration > 0
+      ? Math.max(0, Math.min(1, effectiveCurrentTime / progressState.duration))
       : 0;
-  const elapsedLabel = isLive ? 'CANLI' : fmtTime(progressState.currentTime);
+  const elapsedLabel = !isSeekableStream ? 'CANLI' : fmtTime(effectiveCurrentTime);
   const remainingLabel =
-    isLive || progressState.duration <= 0
-      ? 'Canlı Yayın'
-      : `-${fmtTime(Math.max(0, progressState.duration - progressState.currentTime))}`;
+    !isSeekableStream || progressState.duration <= 0
+      ? isTimeshift
+        ? 'Geçmiş Yayın'
+        : 'Canlı Yayın'
+      : `-${fmtTime(Math.max(0, progressState.duration - effectiveCurrentTime))}`;
 
   const fpsBadge =
     smoothMotionMode === 'cinema120'
@@ -724,6 +760,8 @@ export default function PlayerScreen() {
   };
 
   const startHold2x = () => {
+    if (isHold2xRef.current) return;
+    isHold2xRef.current = true;
     savedRateRef.current = playbackRate;
     setIsHold2x(true);
     setPlaybackRate(2.0);
@@ -731,10 +769,44 @@ export default function PlayerScreen() {
   };
 
   const endHold2x = () => {
-    if (!isHold2x) return;
+    if (!isHold2xRef.current) return;
+    isHold2xRef.current = false;
     setIsHold2x(false);
     setPlaybackRate(savedRateRef.current);
   };
+
+  const scrubPanGesture = Gesture.Pan()
+    .enabled(isSeekableStream && progressState.duration > 0)
+    .minDistance(2)
+    .runOnJS(true)
+    .onStart((e) => {
+      const w = seekBarWidthRef.current;
+      if (w > 0) {
+        setScrubRatio(Math.max(0, Math.min(1, e.x / w)));
+      }
+    })
+    .onUpdate((e) => {
+      const w = seekBarWidthRef.current;
+      if (w > 0) {
+        setScrubRatio(Math.max(0, Math.min(1, e.x / w)));
+      }
+    })
+    .onEnd((e) => {
+      setScrubRatio(null);
+      handleScrubAtX(e.x);
+    })
+    .onFinalize(() => {
+      setScrubRatio(null);
+    });
+
+  const scrubTapGesture = Gesture.Tap()
+    .enabled(isSeekableStream && progressState.duration > 0)
+    .runOnJS(true)
+    .onEnd((e) => {
+      handleScrubAtX(e.x);
+    });
+
+  const scrubberGestures = Gesture.Race(scrubPanGesture, scrubTapGesture);
 
   const panGesture = Gesture.Pan()
     .enabled(!screenLocked && !drawerOpen)
@@ -870,11 +942,28 @@ export default function PlayerScreen() {
             setSubTracks(e.nativeEvent.subtitleTracks ?? []);
           }}
           onProgress={(e) => {
-            const ct = e.nativeEvent.currentTime;
+            const rawCt = e.nativeEvent.currentTime;
             const dur = e.nativeEvent.duration;
             setIsBuffering(false);
+
+            // Prevent 0.45s native throttle from snapping thumb backward right after a user seek
+            const guard = lastSeekGuardRef.current;
+            let ct = rawCt;
+            if (guard && Date.now() - guard.atMs < 950 && Math.abs(rawCt - guard.targetSec) > 1.5) {
+              ct = guard.targetSec;
+            } else if (guard && Math.abs(rawCt - guard.targetSec) <= 1.5) {
+              lastSeekGuardRef.current = null;
+            }
+
             progressRef.current = { currentTime: ct, duration: dur };
             setProgressState({ currentTime: ct, duration: dur });
+
+            const now = Date.now();
+            if (nowPlaying.kind !== 'live' && now - lastSavedRef.current > 5000 && ct > 15) {
+              lastSavedRef.current = now;
+              persistProgress(nowPlaying, ct, dur, false);
+            }
+
             if (
               sleepTarget?.type === 'episode_end' &&
               dur > 10 &&
@@ -885,11 +974,36 @@ export default function PlayerScreen() {
               router.back();
             }
           }}
+          onPausedBySystem={() => {
+            setIsPlaying(false);
+          }}
+          onEnded={() => {
+            setIsBuffering(false);
+            if (nowPlaying.kind !== 'live') {
+              persistProgress(
+                nowPlaying,
+                progressRef.current.duration || progressRef.current.currentTime,
+                progressRef.current.duration,
+                true
+              );
+            }
+            if (sleepTarget?.type === 'episode_end') {
+              setSleepTarget(null);
+              setIsPlaying(false);
+              router.back();
+              return;
+            }
+            if (nextEpisode) {
+              playNextEpisode();
+            }
+          }}
           onError={() => {
             setIsBuffering(false);
             if (!fallbackAttemptedRef.current) {
               fallbackAttemptedRef.current = true;
               handleEngineFallback();
+            } else {
+              Alert.alert('Oynatma hatası', 'Yayın hem AVPlayer hem VLCKit motorunda açılamadı.');
             }
           }}
         />
@@ -1079,7 +1193,7 @@ export default function PlayerScreen() {
                 </LiquidGlassSurface>
               </PrismPressable>
 
-              <PrismPressable onPress={toggleYadif2x}>
+              <PrismPressable onPress={handleCycleSmoothMotion} accessibilityLabel="Akıcı Hareket Modu">
                 <LiquidGlassSurface style={styles.fpsPill} interactive>
                   <Text style={styles.fpsText}>{fpsBadge}</Text>
                 </LiquidGlassSurface>
@@ -1334,30 +1448,35 @@ export default function PlayerScreen() {
           {/* Bottom Floating Liquid Glass Playback Console */}
           <LiquidGlassSurface style={styles.bottomConsole} interactive>
             <View style={styles.scrubberSection}>
-              <Pressable
-                style={styles.scrubberHit}
-                onLayout={(e: LayoutChangeEvent) => {
-                  seekBarWidthRef.current = e.nativeEvent.layout.width;
-                }}
-                onPress={handleScrubPress}
-              >
+              {isSeekableStream ? (
+                <GestureDetector gesture={scrubberGestures}>
+                  <View
+                    style={styles.scrubberHit}
+                    onLayout={(e: LayoutChangeEvent) => {
+                      seekBarWidthRef.current = e.nativeEvent.layout.width;
+                    }}
+                  >
+                    <View style={styles.scrubberTrack}>
+                      <View
+                        style={[
+                          styles.scrubberFill,
+                          { width: `${Math.round(progressRatio * 100)}%` },
+                        ]}
+                      />
+                    </View>
+                    <View
+                      style={[
+                        styles.scrubberThumb,
+                        { left: `${Math.round(progressRatio * 100)}%` },
+                      ]}
+                    />
+                  </View>
+                </GestureDetector>
+              ) : (
                 <View style={styles.scrubberTrack}>
-                  <View
-                    style={[
-                      styles.scrubberFill,
-                      { width: `${Math.round((isLive ? 1 : progressRatio) * 100)}%` },
-                    ]}
-                  />
+                  <View style={[styles.scrubberFill, { width: '100%' }]} />
                 </View>
-                {!isLive ? (
-                  <View
-                    style={[
-                      styles.scrubberThumb,
-                      { left: `${Math.round(progressRatio * 100)}%` },
-                    ]}
-                  />
-                ) : null}
-              </Pressable>
+              )}
 
               <View style={styles.timeRow}>
                 <Text style={styles.timeElapsed}>{elapsedLabel}</Text>
@@ -1470,43 +1589,55 @@ export default function PlayerScreen() {
               {/* SES PARÇASI */}
               <View style={styles.drawerSection}>
                 <Text style={styles.drawerHeading}>SES PARÇASI</Text>
-                <View style={styles.audioGrid}>
-                  {(audioTracks.length > 0
-                    ? audioTracks
-                    : [
-                        { id: 0, name: 'Türkçe 5.1' },
-                        { id: 1, name: 'Original Atmos' },
-                      ]
-                  ).map((trk) => {
-                    const selected = (audioIdx ?? 0) === trk.id;
-                    return (
-                      <PrismPressable
-                        key={trk.id}
-                        style={[styles.audioCard, selected && styles.audioCardActive]}
-                        onPress={() => setAudioIdx(trk.id)}
-                      >
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.audioTitle} numberOfLines={1}>
-                            {trk.name}
-                          </Text>
-                          <Text style={styles.audioSub}>
-                            {selected ? 'Aktif Parça' : 'Ses Kanalı'}
-                          </Text>
-                        </View>
-                        {selected ? (
-                          <PrismIcon name="checkmark" size={14} color="#FFFFFF" weight="semibold" />
-                        ) : null}
-                      </PrismPressable>
-                    );
-                  })}
-                </View>
+                {audioTracks.length > 0 ? (
+                  <View style={styles.audioGrid}>
+                    {audioTracks.map((trk) => {
+                      const selected = (audioIdx ?? 0) === trk.id;
+                      return (
+                        <PrismPressable
+                          key={trk.id}
+                          style={[styles.audioCard, selected && styles.audioCardActive]}
+                          onPress={() => setAudioIdx(trk.id)}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.audioTitle} numberOfLines={1}>
+                              {trk.name}
+                            </Text>
+                            <Text style={styles.audioSub}>
+                              {selected ? 'Aktif Parça' : 'Ses Kanalı'}
+                            </Text>
+                          </View>
+                          {selected ? (
+                            <PrismIcon name="checkmark" size={14} color="#FFFFFF" weight="semibold" />
+                          ) : null}
+                        </PrismPressable>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <Text style={styles.delaySub}>
+                    {activeEngine === 'AVPlayer'
+                      ? 'Varsayılan Sistem Ses İzi (AVPlayer)'
+                      : 'Varsayılan Ses İzi'}
+                  </Text>
+                )}
               </View>
 
               {/* ALTYAZILAR + OpenSubtitles Ara */}
               <View style={styles.drawerSection}>
                 <View style={styles.drawerHeaderRow}>
                   <Text style={styles.drawerHeading}>ALTYAZILAR</Text>
-                  <PrismPressable style={styles.openSubBtn} onPress={handleOpenSubtitles}>
+                  <PrismPressable
+                    style={styles.openSubBtn}
+                    onPress={() => {
+                      if (!openSubtitlesApiKey) {
+                        setSubHint('Ayarlar > OpenSubtitles API Key girin.');
+                      } else {
+                        setSubHint(null);
+                      }
+                      void handleOpenSubtitles();
+                    }}
+                  >
                     {subLoading ? (
                       <ActivityIndicator size="small" color="#FFFFFF" />
                     ) : (
@@ -1515,6 +1646,8 @@ export default function PlayerScreen() {
                     <Text style={styles.openSubText}>OpenSubtitles Ara</Text>
                   </PrismPressable>
                 </View>
+
+                {subHint ? <Text style={styles.delaySub}>{subHint}</Text> : null}
 
                 <View style={styles.subListCard}>
                   {subResults.map((res) => (
@@ -1667,6 +1800,7 @@ export default function PlayerScreen() {
                               id: nowPlaying.id.replace(/_catchup_\d+$/, ''),
                               streamUrl: liveUrl,
                               epgNow: undefined,
+                              engineHint: liveFormat === 'ts' ? 'VLCKit' : 'AVPlayer',
                             },
                             { playlist: activePlaylist }
                           );
@@ -1912,7 +2046,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   scrubberHit: {
-    height: 22,
+    height: 40,
     justifyContent: 'center',
   },
   scrubberTrack: {

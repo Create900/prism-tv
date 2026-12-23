@@ -3,6 +3,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { DownloadItem } from '@/types/iptv';
 import {
   deleteDownloadRow,
+  getPref,
+  getStreamById,
   listDownloads,
   recoverInterruptedDownloads,
   upsertDownload,
@@ -32,6 +34,16 @@ export type DownloadProgressCallback = (
   status: DownloadItem['status'],
   extra?: Partial<DownloadItem>
 ) => void;
+
+export function resolveLocalDownloadUri(uri: string): string {
+  if (!uri || !FileSystem.documentDirectory) return uri;
+  const marker = 'prism_downloads/';
+  const idx = uri.indexOf(marker);
+  if (idx >= 0) {
+    return `${FileSystem.documentDirectory}${uri.slice(idx)}`;
+  }
+  return uri;
+}
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
@@ -259,7 +271,14 @@ async function runNativeBackgroundTask(
       sizeLabel: activeItem.sizeLabel,
     });
 
-    const headers = { 'User-Agent': 'VLC/3.0.20 LibVLC' };
+    const [ua, stream] = await Promise.all([
+      getPref('userAgent', 'VLC/3.0.20 LibVLC'),
+      getStreamById(item.streamId).catch(() => null),
+    ]);
+    const headers: Record<string, string> = {
+      'User-Agent': ua || 'VLC/3.0.20 LibVLC',
+      ...(stream?.httpHeaders || {}),
+    };
     const completionPromise = new Promise<DownloadItem>((resolve) => {
       pendingResolvers.set(item.id, resolve);
     });
@@ -375,15 +394,24 @@ async function runDownloadTask(
       }
     };
 
+    const [ua, stream] = await Promise.all([
+      getPref('userAgent', 'VLC/3.0.20 LibVLC'),
+      getStreamById(item.streamId).catch(() => null),
+    ]);
+    const headers: Record<string, string> = {
+      'User-Agent': ua || 'VLC/3.0.20 LibVLC',
+      ...(stream?.httpHeaders || {}),
+    };
+
     const downloadable = parsedSaved
       ? FileSystem.createDownloadResumable(
           parsedSaved.url || item.remoteUrl,
-          parsedSaved.fileUri || localUri,
-          parsedSaved.options || {},
+          resolveLocalDownloadUri(parsedSaved.fileUri || localUri),
+          parsedSaved.options || { headers },
           progressHandler,
           parsedSaved.resumeData
         )
-      : FileSystem.createDownloadResumable(item.remoteUrl, localUri, {}, progressHandler);
+      : FileSystem.createDownloadResumable(item.remoteUrl, localUri, { headers }, progressHandler);
 
     activeTasks.set(item.id, downloadable);
     startingIds.delete(item.id);
@@ -513,6 +541,10 @@ export async function pauseOfflineDownload(
     } catch {
       activeNativeIds.delete(item.id);
       activeNativeItems.delete(item.id);
+      progressCallbacks.delete(item.id);
+      const resolve = pendingResolvers.get(item.id);
+      pendingResolvers.delete(item.id);
+      resolve?.({ ...item, status: 'paused' });
     }
     return;
   }
@@ -571,7 +603,7 @@ export async function removeOfflineDownload(item: DownloadItem): Promise<void> {
   startingIds.delete(item.id);
   if (item.localUri) {
     try {
-      await FileSystem.deleteAsync(item.localUri, { idempotent: true });
+      await FileSystem.deleteAsync(resolveLocalDownloadUri(item.localUri), { idempotent: true });
     } catch {
       // ignore missing file
     }
@@ -586,7 +618,7 @@ export async function getOfflineStorageStats(
   for (const d of downloads) {
     if (!d.localUri) continue;
     try {
-      const info = await FileSystem.getInfoAsync(d.localUri);
+      const info = await FileSystem.getInfoAsync(resolveLocalDownloadUri(d.localUri));
       if (info.exists && typeof info.size === 'number') {
         usedBytes += info.size;
       }
